@@ -1,0 +1,15 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
+const ctx = await b.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const p = await ctx.newPage(); const errs = [];
+p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(m.text()); }); p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
+await p.goto('http://127.0.0.1:8765/index.html'); await p.waitForFunction(() => window.__wl); await p.waitForTimeout(1200);
+await p.evaluate(() => { __wl.ui.loadExample('ankle_walk'); __wl.ui.setTab('wire'); __wl.world.build.devices[0].bx = 333; __wl.app.changed(); });
+await p.waitForTimeout(1500);
+await p.reload(); await p.waitForFunction(() => window.__wl); await p.waitForTimeout(2500);
+const r = await p.evaluate(() => ({ tab: __wl.ui.tab, sc: __wl.world.subj.scenario.id, devs: __wl.world.build.devices.length, wires: __wl.world.build.wires.length, bx: __wl.world.build.devices[0].bx, mcu: __wl.world.mcu && __wl.world.mcu.s.running, code: /FSR/.test(__wl.world.build.code), t: __wl.world.t.toFixed(1), faults: __wl.world.build.devices.filter((d) => d.fault).length, boot: !!document.getElementById('boot') }));
+console.log(JSON.stringify(r));
+console.log(r.devs === 7 && r.wires === 14 && r.bx === 333 && r.sc === 'walk' && r.tab === 'wire' && r.mcu && r.code && !r.faults ? 'PASS 새로 고침 뒤 빌드·탭·코드 복원' : 'FAIL 복원');
+await p.screenshot({ path: '/tmp/ui_persist.png' });
+console.log(errs.length ? 'CONSOLE ERRORS:\n' + errs.join('\n') : 'no console errors');
+await b.close();

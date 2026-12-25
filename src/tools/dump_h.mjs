@@ -1,0 +1,10 @@
+import { World } from '../app/js/world.js';
+import * as HM from '../app/js/human.js';
+const mk = Object.values(HM).find((f) => typeof f === 'function' && /human/i.test(f.name));
+const h = mk();
+const mb = h.mb; console.log(Object.keys(mb).join(','));
+h.mb.q.fill(0); h.mb.fk();
+const o = mb.o;
+for (let i = 0; i < mb.n; i++) console.log(i, mb.names ? mb.names[i] : '', 'par', mb.parent[i], 'o0', [o[3*i], o[3*i+1], o[3*i+2]].map((v) => v.toFixed(3)).join(' '), 'm', mb.mass[i].toFixed(2));
+console.log(JSON.stringify(h.spec.bodies[8]).slice(0, 400));
+console.log(JSON.stringify(h.spec.bodies[14]).slice(0, 400));

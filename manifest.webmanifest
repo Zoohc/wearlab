@@ -1,0 +1,2 @@
+{ "name": "WearLab", "short_name": "WearLab", "description": "웨어러블 보조기기 개발용 3D 물리 시뮬레이터", "lang": "ko", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any", "background_color": "#0d0f13", "theme_color": "#0d0f13",
+  "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }, { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
