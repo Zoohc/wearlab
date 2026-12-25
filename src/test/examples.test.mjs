@@ -2,7 +2,7 @@ import { World } from '../app/js/world.js';
 import { buildHuman } from '../app/js/human.js';
 import { buildDog, buildFrog } from '../app/js/animals.js';
 import { buildFlytrap, buildMimosa, buildTomato } from '../app/js/plants.js';
-import { EXAMPLES, TUTORIAL, CODE } from '../app/js/examples.js';
+import { EXAMPLES, TUTORIALS, CODE } from '../app/js/examples.js';
 import { compile } from '../app/js/vm.js';
 import { R2D } from '../app/js/bio.js';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -27,7 +27,8 @@ const faults = (w) => w.build.devices.filter((d) => d.fault).map((d) => d.id + '
 for (const id of ['frog_twitch', 'flytrap_zap', 'tomato_water']) { const w = mk(); load(w, id); for (let k = 0; k < 9000; k++) w.step(); const s = w.subj;
   console.log(`${id}: faults ${faults(w)}; mcu ${w.mcu.s.running ? 'run' : 'off'} err ${w.mcu.s.err && w.mcu.s.err.message}; state ${JSON.stringify(s.metrics ? (s.kind === 'plant' ? s.metrics().slice(0, 3) : s.mus.act[0].toFixed(2)) : '')}`);
   ok(w.mcu.s.running && !w.mcu.s.err && faults(w) === 'none', id + ' runs'); }
-// 튜토리얼: 자동 단계 전부 실행 → 모든 단계 완료
-{ const w = mk(); let fail = null;
-  TUTORIAL.steps.forEach((st, i) => { for (let k = 0; k < 9000; k++) w.step(); if (st.auto) st.auto(w); for (let k = 0; k < 9000; k++) w.step(); if (!st.done(w) && fail === null) fail = i; });
-  ok(fail === null, 'tutorial steps complete via auto actions' + (fail !== null ? ' — failed at step ' + fail : '')); }
+// 튜토리얼: 자동 단계를 차례로 실행 → 모든 단계가 완료 판정을 받는다(자동이 없는 관찰 단계는 시간이 지나 스스로 완료되어야 한다)
+for (const tut of TUTORIALS) { const w = mk(); let fail = null; const t0 = Date.now();
+  w.loadBuild(tut.subject, { scenario: 'stand', devices: [], wires: [] }, false);
+  tut.steps.forEach((st, i) => { if (fail !== null) return; for (let k = 0; k < 9000 && !(st.ready && st.ready(w)); k++) w.step(); if (st.ready) for (let k = 0; k < 20000 && !st.ready(w); k++) w.step(); if (st.auto) st.auto(w); let k = 0; for (; k < 30000 && !st.done(w); k++) w.step(); if (!st.done(w)) fail = i; });
+  ok(fail === null, `tutorial ${tut.id}: ${tut.steps.length} steps complete` + (fail !== null ? ' — failed at step ' + (fail + 1) + ' (' + tut.steps[fail].hint + ')' : '') + `  [${((Date.now() - t0) / 1000).toFixed(0)} s]`); }

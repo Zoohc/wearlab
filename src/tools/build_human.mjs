@@ -28,7 +28,7 @@ const nv = orig.length;
 const P0 = (i) => [V[3 * i], V[3 * i + 1], V[3 * i + 2]];
 
 // ---------------------------------------------------------------- 물리 모형
-const h = buildHuman(), mb = h.mb, bi = h.bi, g = h.geom;
+const h = buildHuman({ rawSites: true }), mb = h.mb, bi = h.bi, g = h.geom;   // 부위는 표의 원래 좌표에서 다시 투영한다
 const fkAt = (q) => { mb.q.set(q); mb.fk(); };
 const bodyO = (i) => [mb.o[3 * i], mb.o[3 * i + 1], mb.o[3 * i + 2]];
 const toW = (i, l) => { const o = [0, 0, 0]; mb.toWorld(i, l, o); return o; };
@@ -240,7 +240,7 @@ for (const s of h.sites.values()) {
     const a = tris[3 * t], b = tris[3 * t + 1], c = tris[3 * t + 2]; if (!fam.has(segGroup[dom[a]]) && !fam.has(segGroup[dom[b]]) && !fam.has(segGroup[dom[c]])) continue;
     const hit = rayTri(o, d, VP(a), VP(b), VP(c)); if (hit && (!best || hit.t < best.t)) best = { ...hit, a, b, c };
   }
-  if (!best || best.t > 0.22) { miss++; continue; }
+  if (!best || best.t > 0.22) { miss++; console.log('  miss', s.id); continue; }
   const hp = add(o, mul(d, best.t)), w0 = 1 - best.u - best.v, nn = nrm([0, 1, 2].map((x) => w0 * N[3 * best.a + x] + best.u * N[3 * best.b + x] + best.v * N[3 * best.c + x]));
   const useN = s.kind === 'sole' ? wn : nrm(add(mul(nn, 0.7), mul(wn, 0.3)));
   surf[s.id] = [...toLocal(s.body, hp), ...rotLocal(s.body, useN)].map((v) => +v.toFixed(4));
@@ -273,18 +273,39 @@ for (const [S, key] of [['R', 'gripR'], ['L', 'gripL']]) {
   console.log(key, ids.length, 'verts');
 }
 
+// ---------------------------------------------------------------- 손 표면 점(물체와의 접촉용): 물체를 받치려고 조금 오므린 손(쥔 모양의 35%)의 정점을 10.5 mm 격자로 솎는다
+const CUP = +(process.env.WL_CUP || 0.35), HAND = {};   // 화면에서도 물체를 든 손은 이만큼 오므린다
+for (const [sd, hb, key] of [['r', bi.r_wrist_dev, 'gripR'], ['l', bi.l_wrist_dev, 'gripL']]) {
+  const cell = 0.0105, best = new Map(), dl = new Map(); morphs[key].idx.forEach((jv, c) => dl.set(jv, [morphs[key].d[3 * c], morphs[key].d[3 * c + 1], morphs[key].d[3 * c + 2]]));
+  for (let j = 0; j < nv; j++) {
+    if (segGroup[dom[j]] !== hb || SW[4 * j] < 128) continue;
+    const d0 = dl.get(j), pw = d0 ? add(VP(j), mul(d0, CUP)) : VP(j);
+    const l = toLocal(hb, pw), ck = l.map((v) => Math.floor(v / cell)).join(','), cx = l.map((v) => (Math.floor(v / cell) + 0.5) * cell), d = len(sub(l, cx));
+    const was = best.get(ck); if (!was || d < was.d) best.set(ck, { d, l });
+  }
+  HAND[sd] = [...best.values()].flatMap((e) => e.l.map((v) => +v.toFixed(4)));
+  console.log('hand points', sd, HAND[sd].length / 3);
+}
+
+// ---------------------------------------------------------------- 얼굴 표시: 눈알 정점(나머지 얼굴 무늬는 셰이더가 눈 위치를 기준으로 계산한다)
+const TINT = new Uint8Array(nv);
+const cen = (grp) => { const ids = new Set(); for (const f of groups.get(grp)) for (const i of f) ids.add(i); const c = [0, 0, 0]; for (const i of ids) { const p = VP(remap.get(i)); c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return c.map((v) => v / ids.size); };
+const eyeC = { l: cen('helper-l-eye'), r: cen('helper-r-eye') };
+let eyeR = 0; for (const g of ['helper-l-eye', 'helper-r-eye']) for (const f of groups.get(g)) for (const i of f) { const j = remap.get(i); TINT[j] = 255; eyeR = Math.max(eyeR, len(sub(VP(j), g.includes('-l-') ? eyeC.l : eyeC.r))); }
+console.log('eyes', eyeC.l.map((v) => v.toFixed(4)), 'r', eyeR.toFixed(4));
+
 // ---------------------------------------------------------------- 저장 (머리말 JSON + 4바이트 정렬 조각들)
 fs.mkdirSync(OUT, { recursive: true });
 const idxArr = nv < 65536 ? Uint16Array.from(tris) : Uint32Array.from(tris);
-const chunks = { pos, si: SI, sw: SW, mi: MI, mw: MW, idx: idxArr, gripRi: morphs.gripR.idx, gripRd: morphs.gripR.d, gripLi: morphs.gripL.idx, gripLd: morphs.gripL.d };
+const chunks = { pos, si: SI, sw: SW, mi: MI, mw: MW, tint: TINT, idx: idxArr, gripRi: morphs.gripR.idx, gripRd: morphs.gripR.d, gripLi: morphs.gripL.idx, gripLd: morphs.gripL.d };
 const TYPE = (a) => a.constructor.name.replace('Array', '');
 const table = {}, bufs = []; let off = 0;
 for (const [name, a] of Object.entries(chunks)) { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), padN = (4 - (b.length % 4)) % 4; table[name] = [TYPE(a), off, a.length]; bufs.push(b, Buffer.alloc(padN)); off += b.length + padN; }
-const head = { v: 2, nv, nt, qBind: Array.from(qBind).map((v) => +v.toFixed(6)), contact, chunks: table, source: 'MakeHuman base mesh (CC0)' };
+const head = { v: 2, nv, nt, qBind: Array.from(qBind).map((v) => +v.toFixed(6)), contact, face: { eyeL: eyeC.l.map((v) => +v.toFixed(5)), eyeR: eyeC.r.map((v) => +v.toFixed(5)), eyeRad: +eyeR.toFixed(5) }, chunks: table, source: 'MakeHuman base mesh (CC0)' };
 const hj = Buffer.from(JSON.stringify(head)); const pad = (4 - (hj.length % 4)) % 4;
 const parts = [Buffer.from('WLH2'), Buffer.from(Uint32Array.of(hj.length + pad).buffer), hj, Buffer.alloc(pad, 32), ...bufs];
 fs.writeFileSync(OUT + '/human.bin', Buffer.concat(parts));
-fs.writeFileSync(new URL('../app/js/human_surf.js', import.meta.url), '// 자동 생성(tools/build_human.mjs): 부착 부위의 피부 표면 위치·법선, 바닥에 닿을 수 있는 몸 표면 점 (몸체 좌표, 키 1.75 m 기준)\nexport const SURF = ' + JSON.stringify(surf) + ';\nexport const CONTACT = ' + JSON.stringify(contact) + ';\n');
+fs.writeFileSync(new URL('../app/js/human_surf.js', import.meta.url), '// 자동 생성(tools/build_human.mjs): 부착 부위의 피부 표면 위치·법선, 바닥에 닿을 수 있는 몸 표면 점 (몸체 좌표, 키 1.75 m 기준)\nexport const SURF = ' + JSON.stringify(surf) + ';\nexport const CONTACT = ' + JSON.stringify(contact) + ';\nexport const HAND = ' + JSON.stringify(HAND) + ';\nexport const HAND_CUP = ' + CUP + ';\n');
 console.log('human.bin', (Buffer.concat(parts).length / 1024).toFixed(0), 'KB');
 if (process.argv[4]) { // 확인용 그림 자료
   const jw = {}; for (const [n, i] of Object.entries(bi)) jw[n] = bodyO(i);

@@ -3,6 +3,7 @@ import { Circuit } from './circuit.js';
 import { CAT, WIRE_R, WIRE_A } from './devices.js';
 import { compile, VM, CompileError } from './vm.js';
 import { clamp, R2D } from './bio.js';
+import { emptyMech } from './mech.js';
 
 export const DEFAULT_CODE = `// 13번 핀 LED 깜빡이기
 void setup() {
@@ -56,6 +57,8 @@ CAT.mcu = {
       if (s.cLo[k]) ck.V(g, nk, 0.6, 20);
     }
   },
+  // 보드 레귤레이터 부하(전류원)가 VIN 을 음전압까지 끌어내렸다면 전원이 그 전류를 댈 수 없는 것 → 거두고 다시 푼다
+  check(d, ck) { const s = d.s; if (s.iinS > 0 && ck.vd(d.n.VIN, d.n.GND) < 0) { s.holdV = 40; return true; } return false; },
   post(d, ck, env) {
     const s = d.s, g = d.n.GND;
     s.vinLive = ck.linked(d.n.VIN, g); // 전원까지 도통 경로가 있을 때만 VIN 에서 전류를 뽑는다
@@ -173,7 +176,7 @@ export class World {
     this.avg = null; this.base = null; this.avgTau = 4;
     this.onChange = null; this.listeners = new Set();
   }
-  addSubject(s) { this.subjects.set(s.id, s); this.builds.set(s.id, { devices: [], wires: [], code: DEFAULT_CODE, count: {} }); if (!this.active) this.setActive(s.id); }
+  addSubject(s) { this.subjects.set(s.id, s); this.builds.set(s.id, { devices: [], wires: [], code: DEFAULT_CODE, count: {}, mech: emptyMech() }); if (!this.active) this.setActive(s.id); }
   setActive(id) { if (!this.subjects.has(id)) return; this.active = id; this.dirty = true; this.avg = null; this.base = null; this.emit('subject'); }
   get subj() { return this.subjects.get(this.active); }
   get build() { return this.builds.get(this.active); }
@@ -223,10 +226,22 @@ export class World {
     const pal = ['#e8a013', '#2a7de1', '#1f9d6b', '#8a4fd6', '#e0559a', '#7a8794']; return pal[this.build.wires.length % pal.length];
   }
 
+  // ---------------------------------------------------------- 기구(링크·이음·요소·물체)
+  get mech() { return this.build.mech || (this.build.mech = emptyMech()); }
+  /** 기구 정의를 바꾸고 물리에 다시 적용한다. 정의를 직접 고친 뒤 인자 없이 불러도 된다. */
+  setMech(def) {
+    const b = this.build, s = this.subj; if (def) b.mech = def; if (!b.mech) b.mech = emptyMech();
+    if (!s.setMech) return null;
+    const c = s.setMech(b.mech); this.dirty = true; this.avg = null; this.emit('mech'); return c;
+  }
+  /** 기구 상태(물체를 쥐고 있는지, 요소가 받는 힘 등) */
+  get mechState() { return this.subj.mech || null; }
+
   // ---------------------------------------------------------- 토폴로지 재구성
   rebuild() {
     const ck = this.ck, b = this.build, subj = this.subj;
     ck.reset();
+    if (subj.sites) for (const d of b.devices) if (d.mount !== 'bench' && !subj.sites.has(d.mount)) { d.mount = 'bench'; this.log(`${d.id}: 붙어 있던 자리가 없어져 작업대로 옮김`); }
     for (const d of b.devices) { d.n = {}; for (const p of CAT[d.type].pins) d.n[p.id] = ck.node(d.id + '.' + p.id); }
     const pos = new Map(), tmp = [0, 0, 0];
     const where = (d) => { if (pos.has(d.id)) return pos.get(d.id); let p = null; if (d.mount !== 'bench' && subj.siteWorld && subj.siteWorld(d.mount, tmp)) p = tmp.slice(); pos.set(d.id, p); return p; };
@@ -335,14 +350,15 @@ export class World {
     // 주기 운동이면 주기의 정수배(4초 이상) 구간 평균 → 위상에 따른 흔들림이 없다
     const win = Math.max(8, Math.round((cyc > 0.2 ? cyc * Math.ceil(4 / cyc) : 4) / dt));
     let a = this.avg;
-    if (!a || a.n !== n || a.win !== win) a = this.avg = { n, win, buf: new Float32Array((n + 1) * win), sum: new Float64Array(n + 1), act: new Float64Array(n), met: s.metW, i: 0, cnt: 0, t: 0, valid: false };
-    const o = a.i * (n + 1), buf = a.buf, sum = a.sum;
+    if (!a || a.n !== n || a.win !== win) a = this.avg = { n, win, buf: new Float32Array((n + 2) * win), sum: new Float64Array(n + 2), act: new Float64Array(n), met: s.metW, spine: s.spineN || 0, i: 0, cnt: 0, t: 0, valid: false };
+    const o = a.i * (n + 2), buf = a.buf, sum = a.sum, sp = s.spineN || 0;
     for (let k = 0; k < n; k++) { sum[k] += m.act[k] - buf[o + k]; buf[o + k] = m.act[k]; }
     sum[n] += s.metW - buf[o + n]; buf[o + n] = s.metW;
+    sum[n + 1] += sp - buf[o + n + 1]; buf[o + n + 1] = sp;                    // 허리 압박력
     a.i = (a.i + 1) % win; if (a.cnt < win) a.cnt++; a.t += dt; a.valid = a.cnt >= win;
-    for (let k = 0; k < n; k++) a.act[k] = sum[k] / a.cnt; a.met = sum[n] / a.cnt;
+    for (let k = 0; k < n; k++) a.act[k] = sum[k] / a.cnt; a.met = sum[n] / a.cnt; a.spine = sum[n + 1] / a.cnt;
   }
-  saveBaseline() { if (this.avg) { this.base = { act: Float64Array.from(this.avg.act), met: this.avg.met, scenario: this.subj.scenario.id, valid: this.avg.valid }; this.emit('baseline'); } }
+  saveBaseline() { if (this.avg) { this.base = { act: Float64Array.from(this.avg.act), met: this.avg.met, spine: this.avg.spine, scenario: this.subj.scenario.id, valid: this.avg.valid }; this.emit('baseline'); } }
   clearBaseline() { this.base = null; this.emit('baseline'); }
 
   // ---------------------------------------------------------- 스코프 채널
@@ -354,7 +370,7 @@ export class World {
     const out = { v: 1, active: this.active, subjects: {} };
     for (const [id, b] of this.builds) {
       const s = this.subjects.get(id);
-      out.subjects[id] = { scenario: s.scenario ? s.scenario.id : null, P: s.P, code: b.code, count: b.count,
+      out.subjects[id] = { scenario: s.scenario ? s.scenario.id : null, P: s.P, code: b.code, count: b.count, mech: b.mech && (b.mech.links.length || b.mech.elems.length || b.mech.objects.length) ? b.mech : undefined,
         devices: b.devices.map((d) => ({ id: d.id, type: d.type, p: d.p, mount: d.mount, bx: d.bx, by: d.by })), wires: b.wires.map((w) => ({ a: w.a, b: w.b, color: w.color, awg: w.awg })) };
     }
     return out;
@@ -363,9 +379,11 @@ export class World {
   loadBuild(id, data, upload = true) {
     const s = this.subjects.get(id); if (!s) return;
     const prev = this.active; this.active = id;
-    const b = { devices: [], wires: [], code: data.code || DEFAULT_CODE, count: {} };
+    const b = { devices: [], wires: [], code: data.code || DEFAULT_CODE, count: {}, mech: data.mech ? JSON.parse(JSON.stringify(data.mech)) : emptyMech() };
+    for (const k of ['links', 'elems', 'objects']) if (!Array.isArray(b.mech[k])) b.mech[k] = [];
     this.builds.set(id, b);
     if (data.scenario && s.setScenario) s.setScenario(data.scenario, data.P);
+    if (s.setMech && (s.mech || b.mech.links.length || b.mech.elems.length || b.mech.objects.length)) s.setMech(b.mech);
     for (const dd of data.devices || []) { if (!CAT[dd.type]) continue; const d = this.addDevice(dd.type, dd.mount, dd.p, dd.id); d.bx = dd.bx; d.by = dd.by; }
     for (const w of data.wires || []) this.addWire(w.a, w.b, w);
     Object.assign(b.count, data.count || {});

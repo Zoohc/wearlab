@@ -4,6 +4,7 @@
 //  · 신경 제어기: 계산토크 추종 + 정적 최적화(상자 제약 최소제곱, 좌표 하강)
 //  · 표면 근전도(EMG) 합성, 전기자극(FES/EMS) 동원, 신체 전기 임피던스 망
 import { Multibody, cholSolve } from './mb.js';
+import { applyMech, mechForces } from './mech.js';
 
 // ------------------------------------------------------------------ 난수
 export class Rng {
@@ -165,6 +166,9 @@ export class MskSubject {
     this.tauDevLast = new Float64Array(n); this.tauDevEst = new Float64Array(n);
     this.tauReq = new Float64Array(n); this.tauCmd = new Float64Array(n); this.demand = new Float64Array(n);
     this.armDev = new Float64Array(n); this.dampDev = new Float64Array(n);
+    this.armX = new Float64Array(n); this.mech = null; this.n0 = n;   // 사용자 기구(링크·이음)가 덧붙는 자유도
+    this.spineN = 0; this.spineAvg = 0; this.spineJ = 0;
+    this.toeF = { r: 0, l: 0 };                                      // 엄지발가락으로 누르는 힘[N] (시나리오가 정한다)
     this.qT = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
     this.qTd = new Float64Array(n); this.qTdd = new Float64Array(n);
     this.qRef = new Float64Array(n);
@@ -215,7 +219,9 @@ export class MskSubject {
     const mb = this.mb, sc = this.scenario;
     this.startPose.set(mb.q); this.tSwitch = this.t; this.blendT = soft ? 0.6 : 1.2;
     this.mode.fill(0); this.loads.length = 0; this.grfMode = 'none'; this.voluntary = true;
+    this.toeF.r = this.toeF.l = 0;
     sc.init(this);
+    for (let i = this.n0; i < this.n; i++) this.mode[i] = 2;          // 기구의 이음은 언제나 자유(힘에 따라 움직인다)
     for (let i = 0; i < this.n; i++) { mb.setFree(i, this.mode[i] !== 0); if (this.mode[i] === 0) mb.qd[i] = 0; }
     this._refreshMass();
     this._evalTargets();
@@ -228,11 +234,14 @@ export class MskSubject {
     const push = (b, a) => { if (!per.has(b)) per.set(b, []); per.get(b).push(a); };
     for (const L of this.loads) push(L.body, { m: L.m, p: L.p, I: L.I || 0 });
     for (const M of this.mounted) { const s = this.sites.get(M.site); if (s && s.body != null) push(s.body, { m: M.mass, p: s.pos }); }
+    if (this.mech) for (const f of this.mech.fixed) push(f.body, { m: f.m, p: f.p, I: f.I });   // 고정 링크는 붙은 몸체의 질량이 된다
     for (let i = 0; i < mb.n; i++) mb.setAttached(i, per.get(i) || []);
     for (let i = 0; i < mb.n; i++) this.scratch.setAttached(i, per.get(i) || []);
   }
   /** 몸에 부착된 장치 질량 목록을 갱신한다. list: [{site, mass}] */
   setMounted(list) { this.mounted = list; this._refreshMass(); }
+  /** 사용자 기구(링크·이음·요소·물체)를 적용한다. 다물체가 다시 만들어진다. */
+  setMech(def) { return applyMech(this, def); }
   /** 관절 장치의 반사 관성/점성 마찰 등록. list: [{site, inertia, damp}] */
   setJointDevices(list) {
     this.armDev.fill(0); this.dampDev.fill(0);
@@ -277,11 +286,19 @@ export class MskSubject {
     for (let i = 0; i < n; i++) {
       mb.tauApp[i] = this.tauMus[i] + this.tauPas[i] + this.tauDev[i];
       mb.damping[i] = this.dBio[i] + this.dampDev[i];
-      mb.armature[i] = this.arm0 + this.armDev[i];
+      mb.armature[i] = (i < this.n0 ? this.arm0 : this.armX[i]) + this.armDev[i];
     }
     if (this.scenario.forces && !this.fall && !this.aborted) this.scenario.forces(this, this.t);
+    if (this.mech) mechForces(this, dt);
     mb.dynamics(dt);
     this.tauReq.set(mb.tau);
+    const sp = this.spec.spine;
+    if (sp) { // 허리(요추) 압박력: 관절이 받치는 축 방향 힘 + 관절을 가로지르는 몸통 근육의 힘
+      const j3 = 3 * sp.joint, k = 9 * sp.body, R = mb.R; let c = mb.f[j3] * R[k + 1] + mb.f[j3 + 1] * R[k + 4] + mb.f[j3 + 2] * R[k + 7];
+      this.spineJ = c;                                  // 근육을 뺀 받침힘(상체 무게 + 짐 − 장치가 덜어 준 힘)
+      for (const m of sp.muscles) c += this.mus.force[m];
+      this.spineN = c; this.spineAvg += (c - this.spineAvg) * (1 - Math.exp(-dt / 0.08));
+    }
     this._ground();
     this._physio(dt);
     this.tauDevLast.set(this.tauDev); this.tauDev.fill(0);
@@ -358,7 +375,7 @@ export class MskSubject {
       else { this._fallPose(ts[k - 1], tmp, k - 2); const sc = this.scratch; sc.q.set(tmp); sc.fk(); sc.toWorld(a.b, a.p, w); }
       f.segs.push({ a, ax: w[0], az: w[2] });
     }
-    this.mode.fill(0); for (let i = 0; i < n; i++) mb.setFree(i, false);
+    this.mode.fill(0); for (let i = this.n0; i < n; i++) this.mode[i] = 2; for (let i = 0; i < n; i++) mb.setFree(i, this.mode[i] !== 0);
     this.grfMode = 'none'; this.voluntary = false; this.unbalT = 0; this.grf.length = 0;
     return true;
   }
@@ -492,6 +509,9 @@ export class MskSubject {
       case 'ppg': { const ph = this.ppgPhase; return 0.6 * Math.sin(ph) + 0.25 * Math.sin(2 * ph + 0.9) + 0.08 * Math.sin(3 * ph + 1.7) + 0.02 * this.rng.gauss(); }
       case 'imu': return this._imu(s);
       case 'bend': { let a = 0; for (const j of s.dofs || []) a += j.g * mb.q[j.i]; return a; }
+      case 'tension': { const e = this._elem(s); return e ? e.T : 0; }          // 요소가 당기는 힘(+), 미는 힘(−)
+      case 'len': { const e = this._elem(s); return e ? e.L : 0; }
+      case 'lenvel': { const e = this._elem(s); return e ? e.Ld : 0; }
       default: return 0;
     }
   }
@@ -509,16 +529,22 @@ export class MskSubject {
     // 자극 아티팩트: 펄스 직후 큰 스파이크
     return v + stimArt * 8e-3 * (this.rng.next() > 0.5 ? 1 : -1);
   }
+  _elem(s) { return s && s.elem && this.mech ? this.mech.elemById.get(s.elem) : null; }
   _siteForce(s) {
+    if (s.mech) { // 기구: 지지대는 누르는(압축) 힘, 링크는 물체와 닿는 힘
+      const c = this.mech; if (!c) return 0;
+      if (s.elem) { const e = c.elemById.get(s.elem); return e ? Math.max(0, -e.T) : 0; }
+      const l = c.linkById.get(s.link || s.jlink); return l ? l.fnAvg : 0;
+    }
     if (s.sole) {
       for (const g of this.grf) if (g.body === s.body) {
         const span = g.toe[2] - g.heel[2] || 1;
         // 발 길이 방향 COP 위치(0=뒤꿈치, 1=발끝)로 뒤꿈치/앞발 하중을 나눈다
         const u = clamp(((g.p[2] - g.heel[2]) * (g.toe[2] - g.heel[2]) + (g.p[0] - g.heel[0]) * (g.toe[0] - g.heel[0])) / (span * span + (g.toe[0] - g.heel[0]) ** 2), 0, 1);
         const wt = clamp(1 - Math.abs(u - s.sole) / 0.45, 0, 1);
-        return Math.max(0, g.f[1]) * wt * 0.045; // 센서 유효 면적 비율
+        return Math.max(0, g.f[1]) * wt * 0.045 + (s.sole > 0.9 ? this.toeF[s.side] || 0 : 0); // 센서 유효 면적 비율 + 발가락으로 일부러 누르는 힘
       }
-      return 0;
+      return s.sole > 0.9 ? this.toeF[s.side] || 0 : 0;
     }
     return 0;
   }
@@ -537,6 +563,7 @@ export class MskSubject {
     if (kind === 'torque') { for (const j of s.dofs || []) this.tauDev[j.i] += j.g * val; }
     else if (kind === 'heat') this.heatSite.set(siteId, (this.heatSite.get(siteId) || 0) + val);
     else if (kind === 'vibe') this.vibe.set(siteId, val);
+    else if (kind === 'ext') { const e = this._elem(s); if (e) e.ext = val; }     // 구동 지지대의 늘어난 길이[m]
   }
 
   // ------------------------------------------------------ 전기 (전극·신체 임피던스)
@@ -612,6 +639,7 @@ export class MskSubject {
   /** 월드에서의 부위 위치/법선 (렌더·전선용). fk 이후. */
   siteWorld(siteId, pos, nrm) {
     const s = this.sites.get(siteId); if (!s || s.body == null) return false;
+    if (s.elem && this.mech) { const e = this.mech.elemById.get(s.elem); if (e && e.L > 0) { for (let k = 0; k < 3; k++) pos[k] = 0.5 * (e.pa[k] + e.pb[k]); if (nrm) { const b = this.mb.dirWorld(s.body, s.nrm, [0, 0, 0]); nrm[0] = b[0]; nrm[1] = b[1]; nrm[2] = b[2]; } return true; } }
     this.mb.toWorld(s.body, s.pos, pos); if (nrm) this.mb.dirWorld(s.body, s.nrm || [0, 0, 1], nrm); return true;
   }
 }

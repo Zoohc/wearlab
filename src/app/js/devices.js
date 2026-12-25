@@ -10,7 +10,7 @@ const q = (r) => Math.exp(Math.round(Math.log(Math.max(r, 1e-3)) * 50) / 50); //
 const lag = (cur, tgt, k) => cur + (tgt - cur) * k;
 const P = (id, label, kind = 'sig') => ({ id, label: label || id, kind });
 const BODY = ['muscle', 'mount', 'pulse', 'joint', 'sole'];
-const ANY = ['bench', 'mount'];
+const ANY = ['bench', 'mount', 'link'];
 export const WIRE_R = { 18: 0.021, 22: 0.053, 26: 0.134 }; // Ω/m
 export const WIRE_A = { 18: 16, 22: 7, 26: 2.2 };          // 허용 전류 A
 
@@ -41,6 +41,12 @@ function supplyIn(d, ck, vp, vn, vmin) {
   return v;
 }
 const canDraw = (s) => s.live && s.vok && !(s.hold > 0);
+/**
+ * 방금 푼 회로에서, 이 부품이 넣은 전류원 때문에 제 전원 핀 전압이 뒤집혔는가(check 에서 호출).
+ * 전원이 그 전류를 댈 수 없다는 뜻이다(접지선이 막 빠졌거나, 떠 있는 레귤레이터에 매달린 부하 등). 실제 부품은 전원을 음전압까지 끌어내릴 수 없으므로
+ * 전류원을 거두고 같은 스텝에서 다시 푼다. 이렇게 하지 않으면 한두 스텝 동안 수백~수천 V 짜리 가짜 전압이 다른 부품에 보인다.
+ */
+function collapsed(d, ck, vp, vn) { const s = d.s; if (s.drew && ck.vd(vp, vn) < 0) { s.hold = 40; return true; } return false; }
 
 // =============================================================== 전원
 const OCV = [[0, 3.0], [0.05, 3.45], [0.1, 3.6], [0.2, 3.7], [0.5, 3.82], [0.8, 4.0], [0.9, 4.08], [1, 4.2]];
@@ -94,6 +100,7 @@ def('reg', {
     ck.R(d.n.IN, d.n.GND, 4000); // 대기 전류
     s.drew = false; if (canDraw(s) && s.iin > 1e-5) { ck.Isrc(d.n.IN, d.n.GND, s.iin); s.drew = true; }
   },
+  check: (d, ck) => collapsed(d, ck, d.n.IN, d.n.GND),
   post(d, ck, env) {
     const s = d.s, vraw = supplyIn(d, ck, d.n.IN, d.n.GND, 1.5); s.vin = vraw < 0 || s.hold > 0 ? 0 : lag(s.vin, vraw, 0.5); supplyFault(d, vraw, -0.5, 42, s.drew);
     s.io = s.vo > 0.2 ? (s.vo * s.fold - ck.vd(d.n.OUT, d.n.GND)) / 0.05 : 0;
@@ -219,7 +226,7 @@ def('bioamp', {
   read: (d) => [['OUT', d.s.out.toFixed(2) + ' V']],
 });
 def('imu', {
-  label: 'IMU(가속도·자이로)', cat: '센서', prefix: 'IMU', mounts: ['mount', 'muscle', 'joint', 'bench', 'tissue'], mass: () => 0.004,
+  label: 'IMU(가속도·자이로)', cat: '센서', prefix: 'IMU', mounts: ['mount', 'muscle', 'joint', 'link', 'bench', 'tissue'], mass: () => 0.004,
   pins: [P('VCC', 'VCC', 'pwr'), P('GND', 'GND', 'gnd'), P('SDA', 'SDA'), P('SCL', 'SCL')],
   params: [{ id: 'addr', label: 'I2C 주소', opts: [[0x68, '0x68'], [0x69, '0x69']], def: 0x68 }],
   init(d) { const r = () => Math.random() - 0.5; d.s = { vs: 0, on: false, acc: [0, 1, 0], gyro: [0, 0, 0], ba: [r() * 0.03, r() * 0.03, r() * 0.03], bg: [r() * 2, r() * 2, r() * 2] }; },
@@ -245,11 +252,26 @@ def('flex', {
   read: (d) => [['저항', (d.s.r / 1000).toFixed(1) + ' kΩ']],
 });
 def('fsr', {
-  label: '압력 센서(FSR)', cat: '센서', prefix: 'FSR', mounts: ['sole', 'bench'], mass: () => 0.001, pins: [P('A'), P('B')],
+  label: '압력 센서(FSR)', cat: '센서', prefix: 'FSR', mounts: ['sole', 'link', 'strut', 'bench'], mass: () => 0.001, pins: [P('A'), P('B')],
   params: [{ id: 'force', label: '누르는 힘(작업대)', unit: 'N', min: 0, max: 100, step: 1, def: 0, when: (p, d) => d.mount === 'bench' }],
   init(d) { d.s = { r: 5e6, f: 0 }; }, stamp(d, ck) { ck.R(d.n.A, d.n.B, d.s.r); },
   post(d, ck, env) { const F = d.mount === 'bench' ? d.p.force : env.subj.sense('force', d.mount); d.s.f = F; d.s.r = F < 0.05 ? 5e6 : q(clamp(1e4 / Math.sqrt(F), 200, 5e6)); },
   read: (d) => [['힘', d.s.f.toFixed(1) + ' N'], ['저항', d.s.r > 1e6 ? '∞' : (d.s.r / 1000).toFixed(2) + ' kΩ']],
+});
+def('loadcell', {
+  label: '로드셀(증폭기 내장)', cat: '센서', prefix: 'LC', mounts: ['strut', 'link', 'sole', 'bench'], mass: () => 0.018, pins: [P('VCC', 'VCC', 'pwr'), P('GND', 'GND', 'gnd'), P('OUT', 'OUT')],
+  params: [{ id: 'range', label: '정격', opts: [[50, '±50 N'], [200, '±200 N'], [500, '±500 N'], [2000, '±2000 N']], def: 200 }, { id: 'force', label: '누르는 힘(작업대)', unit: 'N', min: -200, max: 200, step: 5, def: 0, when: (p, d) => d.mount === 'bench' }],
+  init(d) { d.s = { vs: 0, on: false, f: 0, off: (Math.random() - 0.5) * 0.004 }; },
+  stamp(d, ck) { ck.R(d.n.VCC, d.n.GND, 2500); if (d.s.on) ck.V(d.n.OUT, d.n.GND, d.s.vs * clamp(0.5 + d.s.off + d.s.f / (2 * d.p.range), 0.02, 0.98), 150); },
+  post(d, ck, env) {
+    const s = d.s; s.on = powered(d, ck, 'VCC', 'GND', 2.7, 5.5, 7);
+    // 지지대에 달면 축 방향 힘(누르는 쪽이 +), 그 밖에는 닿는 힘
+    const st = d.mount !== 'bench' && env.subj.sites && env.subj.sites.get(d.mount);
+    const F = d.mount === 'bench' ? d.p.force : st && st.elem ? -env.subj.sense('tension', d.mount) : env.subj.sense('force', d.mount);
+    s.f += (F - s.f) * 0.35 + d.p.range * 0.0006 * (Math.random() - 0.5);
+    d.note = Math.abs(s.f) > d.p.range * 1.5 ? '정격의 150%를 넘는 과부하' : '';
+  },
+  read: (d) => [['힘', d.s.f.toFixed(1) + ' N']],
 });
 def('temp', {
   label: '온도 센서', cat: '센서', prefix: 'TMP', mounts: ['mount', 'muscle', 'bench', 'tissue', 'soil'], mass: () => 0.001, pins: [P('VCC', 'VCC', 'pwr'), P('GND', 'GND', 'gnd'), P('OUT', 'OUT')],
@@ -317,6 +339,7 @@ def('driver', {
     if (s.d1 > 0 || s.d2 > 0) { s.on = true; s.v1 = s.d1 * s.vm * s.f; s.v2 = s.d2 * s.vm * s.f; ck.V(d.n.OUT1, d.n.GND, s.v1, 0.15); ck.V(d.n.OUT2, d.n.GND, s.v2, 0.15); }
     if (Math.abs(s.ivm) > 1e-5) { ck.Isrc(d.n.VM, d.n.GND, s.ivm); s.drew = true; }
   },
+  check: (d, ck) => d.s.ivm > 0 && collapsed(d, ck, d.n.VM, d.n.GND),
   post(d, ck) {
     const s = d.s, vraw = supplyIn(d, ck, d.n.VM, d.n.GND, 3.5); s.vm = vraw < 0 || s.hold > 0 ? 0 : lag(s.vm, vraw, 0.5); supplyFault(d, vraw, -0.5, 40, s.drew);
     const act = s.on; // 이번 스텝에 실제로 출력단이 켜져 있었는가
@@ -330,7 +353,9 @@ def('driver', {
   },
   read: (d) => [['VM', d.s.vm.toFixed(2) + ' V'], ['IN1/IN2', (d.s.d1 * 100).toFixed(0) + '% / ' + (d.s.d2 * 100).toFixed(0) + '%'], ['출력 전류', d.s.i.toFixed(2) + ' A']],
 });
+const EMS_VC = 90, EMS_RS = 10; // 전기자극기 순응 전압[V], 전압 한계 상태의 출력 저항[Ω]
 export const SERVOS = {
+  micro: { label: '마이크로 서보 2.2 kg·cm', tau: 0.216, w: 13, vn: 6, is: 0.75, mass: 0.0134, J: 2.2e-4, bv: 0.004 },
   mg996: { label: '표준 서보 11 kg·cm', tau: 1.1, w: 6.2, vn: 6, is: 2.5, mass: 0.055, J: 2e-3, bv: 0.03 },
   ds35: { label: '고토크 서보 35 kg·cm', tau: 3.4, w: 8, vn: 7.4, is: 4.5, mass: 0.08, J: 4e-3, bv: 0.05 },
   big: { label: '대형 서보 150 kg·cm', tau: 14.7, w: 5.2, vn: 12, is: 9, mass: 0.5, J: 0.03, bv: 0.2 },
@@ -342,6 +367,7 @@ def('servo', {
   joint: (d) => { const m = SERVOS[d.p.model]; return { inertia: m.J, damp: m.bv }; },
   init(d) { d.s = { vs: 0, i: 0.01, ang: 90, cmd: null, tau: 0, valid: false }; },
   stamp(d, ck) { const s = d.s; ck.R(d.n.SIG, d.n.GND, 1e5); ck.R(d.n['V+'], d.n.GND, 500); s.drew = false; if (!d.fault && canDraw(s) && s.vs > 2 && s.i > 1e-4) { ck.Isrc(d.n['V+'], d.n.GND, s.i); s.drew = true; } },
+  check: (d, ck) => collapsed(d, ck, d.n['V+'], d.n.GND),
   post(d, ck, env) {
     const m = SERVOS[d.p.model], s = d.s, dir = d.p.dir ? -1 : 1;
     const vraw = supplyIn(d, ck, d.n['V+'], d.n.GND, 2.5); s.vs = vraw < 0 || s.hold > 0 ? 0 : lag(s.vs, vraw, 0.5); supplyFault(d, vraw, -0.5, m.vn * 1.6, s.drew);
@@ -365,26 +391,80 @@ def('servo', {
   },
   read: (d) => [['명령', d.s.cmd === null ? '—' : d.s.cmd.toFixed(0) + ' °'], ['현재', d.s.ang.toFixed(0) + ' °'], ['토크', d.s.tau.toFixed(2) + ' N·m'], ['전류', d.s.i.toFixed(2) + ' A']],
 });
+// 리니어 액추에이터(나사 구동, 스스로 잠김). 기구의 '지지대' 요소에 달아 길이를 바꾼다.
+export const LINACTS = {
+  fast: { label: '소형 150 N · 50 mm/s', F: 150, v: 0.05, R: 6, vn: 12, i0: 0.12, mass: 0.085, stroke: 0.05 },
+  mid: { label: '표준 300 N · 25 mm/s', F: 300, v: 0.025, R: 6, vn: 12, i0: 0.12, mass: 0.11, stroke: 0.05 },
+  strong: { label: '강력 900 N · 9 mm/s', F: 900, v: 0.009, R: 5, vn: 12, i0: 0.15, mass: 0.16, stroke: 0.05 },
+};
+def('linact', {
+  label: '리니어 액추에이터', cat: '구동', prefix: 'LA', mounts: ['strut', 'bench'],
+  pins: [P('M+', 'M+', 'pwr'), P('M-', 'M−', 'gnd'), P('FB+', 'FB+', 'pwr'), P('FB', 'FB'), P('FB-', 'FB−', 'gnd')],
+  params: [{ id: 'model', label: '모델', opts: Object.entries(LINACTS).map(([k, v]) => [k, v.label]), def: 'mid' }, { id: 'home', label: '처음 위치', unit: '%', min: 0, max: 100, step: 5, def: 50 },
+    { id: 'load', label: '미는 하중(작업대)', unit: 'N', min: 0, max: 900, step: 10, def: 0, when: (p, d) => d.mount === 'bench' }],
+  mass: (p) => LINACTS[p.model].mass,
+  init(d) { const m = LINACTS[d.p.model]; d.s = { x: m.stroke * d.p.home / 100, v: 0, i: 0, e: 0, f: 0, lim: 0, vfb: 0, temp: 25 }; },
+  stamp(d, ck) {
+    const m = LINACTS[d.p.model], s = d.s;
+    if (!d.fault) ck.V(d.n['M+'], d.n['M-'], s.e, s.lim ? 2e5 : m.R);          // 끝단 스위치가 열리면 전류가 끊긴다
+    ck.R(d.n['FB+'], d.n['FB-'], 10000); ck.V(d.n.FB, d.n['FB-'], s.vfb * clamp(s.x / m.stroke, 0, 1), 2500); // 위치 되먹임(가변저항)
+  },
+  post(d, ck, env) {
+    const m = LINACTS[d.p.model], s = d.s, on = d.mount !== 'bench', Ke = m.vn / m.v, Kf = m.F * m.R / m.vn;
+    const V = d.fault ? 0 : ck.vd(d.n['M+'], d.n['M-']);
+    const C = on ? -env.subj.sense('tension', d.mount) : d.p.load;                // 액추에이터를 누르는 힘(+)
+    s.f = C;
+    // 나사 구동: 전압 방향으로만 움직이고, 거스르는 하중만큼 느려진다. 전원이 없으면 그 자리에 잠긴다.
+    const sg = V > 0.3 ? 1 : V < -0.3 ? -1 : 0, opp = Math.max(0, C * sg);
+    let v = sg === 0 ? 0 : sg * Math.max(0, Math.abs(V) - m.R * opp / Kf) / Ke;
+    s.lim = 0;
+    if (s.x <= 0 && v < 0) { v = 0; s.lim = -1; s.x = 0; } else if (s.x >= m.stroke && v > 0) { v = 0; s.lim = 1; s.x = m.stroke; }
+    s.v += (v - s.v) * 0.25; s.x = clamp(s.x + s.v * env.dt, 0, m.stroke);
+    s.e = s.lim ? V : Ke * s.v;                                                  // 역기전력
+    s.i = s.lim ? 0 : (V - s.e) / m.R + sg * m.i0;
+    s.vfb = ck.vd(d.n['FB+'], d.n['FB-']);
+    if (on) { env.subj.act('ext', d.mount, s.x - m.stroke * d.p.home / 100); env.subj.act('heat', d.mount, 0.05 * s.i * s.i * m.R); }
+    s.temp += (s.i * s.i * m.R - (s.temp - 25) / 9) / 60 * env.dt;
+    d.note = Math.abs(C) > 2.2 * m.F ? '정지 하중 한계를 넘음: 나사·너트 손상 위험' : s.temp > 90 ? `모터 과열 ${s.temp.toFixed(0)}°C` : sg !== 0 && Math.abs(s.v) < 1e-5 && !s.lim ? '하중이 커서 움직이지 못함(구속)' : '';
+    if (s.temp > 140) d.fault = '모터 과열로 소손';
+  },
+  read: (d) => [['위치', (d.s.x * 1000).toFixed(1) + ' mm'], ['받는 힘', d.s.f.toFixed(0) + ' N'], ['전류', d.s.i.toFixed(2) + ' A'], ['속도', (d.s.v * 1000).toFixed(1) + ' mm/s']],
+});
 def('ems', {
   label: '전기자극기(EMS/FES)', cat: '구동', prefix: 'EMS', mounts: ANY, mass: () => 0.06,
   pins: [P('VCC', 'VCC', 'pwr'), P('GND', 'GND', 'gnd'), P('CTRL', 'CTRL'), P('OUT+', 'OUT+', 'pwr'), P('OUT-', 'OUT−', 'gnd')],
   params: [{ id: 'imax', label: '최대 전류', unit: 'mA', min: 1, max: 100, step: 1, def: 40 }, { id: 'pw', label: '펄스 폭', unit: 'µs', min: 50, max: 500, step: 10, def: 300 }, { id: 'freq', label: '주파수', unit: 'Hz', min: 1, max: 120, step: 1, def: 40 }],
-  init(d) { d.s = { vs: 0, on: false, ctrl: 0, i: 0, rl: 1000, vout: 0, isup: 0.015 }; },
+  init(d) { d.s = { vs: 0, on: false, ctrl: 0, i: 0, iset: 0, cv: false, rl: 1000, vout: 0, isup: 0.015 }; },
   stamp(d, ck) {
     const s = d.s; ck.R(d.n.VCC, d.n.GND, 2e4); ck.R(d.n.CTRL, d.n.GND, 1e5); ck.R(d.n['OUT+'], d.n['OUT-'], 2e6);
     s.drew = false; if (!s.on) return;
     if (canDraw(s)) { ck.Isrc(d.n.VCC, d.n.GND, s.isup); s.drew = true; }
-    if (s.i > 1e-6) { ck.Isrc(d.n['OUT-'], d.n['OUT+'], s.i); const meta = { kind: 'stim', pw: d.p.pw * 1e-6, freq: d.p.freq }; ck.setSignal(d.n['OUT+'], meta); ck.setSignal(d.n['OUT-'], meta); }
+    if (s.iset > 1e-6) {
+      // 정전류 출력단. 부하 저항이 커서 순응 전압(EMS_VC)에 닿으면 정전압원처럼 동작한다(s.cv). 어느 쪽인지는 풀어 본 뒤 check 에서 정한다.
+      if (s.cv) ck.V(d.n['OUT+'], d.n['OUT-'], EMS_VC, EMS_RS); else ck.Isrc(d.n['OUT-'], d.n['OUT+'], s.iset);
+      const meta = { kind: 'stim', pw: d.p.pw * 1e-6, freq: d.p.freq }; ck.setSignal(d.n['OUT+'], meta); ck.setSignal(d.n['OUT-'], meta);
+    }
+  },
+  check(d, ck) {
+    const s = d.s; if (collapsed(d, ck, d.n.VCC, d.n.GND)) return true;
+    if (!s.on || !(s.iset > 1e-6)) return false;
+    const v = ck.vd(d.n['OUT+'], d.n['OUT-']);
+    if (!s.cv && v > EMS_VC * 1.02) { s.cv = true; return true; }                  // 전극이 떨어졌거나 접촉 저항이 너무 큼 → 전압 한계
+    if (s.cv && (EMS_VC - v) / EMS_RS > s.iset) { s.cv = false; return true; }   // 부하가 다시 작아짐 → 정전류로 복귀
+    return false;
   },
   post(d, ck) {
     const s = d.s; supplyIn(d, ck, d.n.VCC, d.n.GND, 3.5); s.on = powered(d, ck, 'VCC', 'GND', 4.5, 12, 16, s.drew) && !(s.hold > 0);
     s.ctrl = lag(s.ctrl, clamp(ck.vd(d.n.CTRL, d.n.GND) / 5, 0, 1), 0.2);
     s.vout = ck.vd(d.n['OUT+'], d.n['OUT-']);
-    if (s.i > 1e-6) s.rl = clamp(Math.abs(s.vout) / s.i, 10, 2e6);
-    const set = s.on ? d.p.imax * 1e-3 * s.ctrl : 0;
-    s.i = Math.min(set, 90 / s.rl); // 정전류, 순응 전압 90 V
+    const driving = s.iset > 1e-6 && ck.signalAt(d.n['OUT+']) !== null;
+    // 실제로 부하에 흐른 펄스 전류(출력단 블리드 저항 몫은 뺀다)
+    s.i = driving ? Math.max(0, (s.cv ? (EMS_VC - s.vout) / EMS_RS : s.iset) - Math.abs(s.vout) / 2e6) : 0;
+    if (driving) s.rl = s.i > 1e-7 ? clamp(Math.abs(s.vout) / s.i, 10, 2e6) : 2e6;
     s.isup = 0.015 + Math.abs(s.vout) * s.i * d.p.pw * 1e-6 * d.p.freq * 2 / (0.7 * Math.max(s.vs, 1));
-    d.note = s.on && set > 1e-4 && s.rl > 5e5 ? '출력 개방: 전극이 몸에 닿지 않음' : '';
+    const set = s.on ? d.p.imax * 1e-3 * s.ctrl : 0;
+    d.note = s.on && set > 1e-4 && driving && s.rl > 5e5 ? '출력 개방: 전극이 몸에 닿지 않음' : s.on && driving && s.cv ? '출력 전압 한계: 접촉 저항이 커서 설정 전류를 못 냄' : '';
+    s.iset = set;
   },
   read: (d) => [['세기', (d.s.ctrl * 100).toFixed(0) + ' %'], ['펄스 전류', (d.s.i * 1000).toFixed(1) + ' mA'], ['부하', d.s.rl > 1e5 ? '개방' : (d.s.rl / 1000).toFixed(2) + ' kΩ']],
 });

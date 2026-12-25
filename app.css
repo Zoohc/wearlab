@@ -65,8 +65,8 @@ a.ib{color:inherit;text-decoration:none}
 .chip.on{background:var(--accent);color:var(--on-accent)} .chip.bad{box-shadow:0 0 0 2px var(--crit)} .chip svg.i{width:17px;height:17px} .chip:disabled{opacity:.4}
 .btn{height:40px;padding:0 16px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
 .btn.ghost{background:var(--card);color:var(--ink)} a.btn{text-decoration:none} .btn.crit{background:var(--crit)} .btn:active,.chip:active,.sc:active,.cat:active{transform:scale(.97)} .btn svg.i{width:19px;height:19px}
-.sl{display:grid;grid-template-columns:84px 1fr 74px;align-items:center;gap:10px;font-size:12.5px}
-.sl output{text-align:right;font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums}
+.sl{display:grid;grid-template-columns:84px 1fr minmax(74px,auto);align-items:center;gap:10px;font-size:12.5px}
+.sl output{text-align:right;white-space:nowrap;font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:none;margin:0}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:rgba(255,255,255,0.12)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#e9edf2;border:1.5px solid var(--accent);margin-top:-9px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
@@ -113,3 +113,8 @@ canvas.fit{width:100%;display:block;border-radius:12px;background:#12151a;touch-
 #boot .w{font-family:var(--f-disp);font-size:30px;font-weight:600;color:var(--accent);letter-spacing:.02em} #boot .s{width:150px;height:3px;border-radius:3px;background:rgba(255,255,255,0.09);margin:14px auto 0;overflow:hidden} #boot .s i{display:block;height:100%;width:40%;background:var(--accent);border-radius:3px;animation:slide 1s ease-in-out infinite alternate}
 @keyframes slide{to{transform:translateX(150%)}}
 #boot.err .s{display:none} #boot p{font-size:13px;color:var(--crit);max-width:300px;text-align:center}
+
+/* 모델링 탭 */
+.wrapseg{flex-wrap:wrap;max-width:100%} .wrapseg button{height:28px;padding:0 9px;font-size:12px} .wrapseg svg.i{width:15px;height:15px}
+input.nm{height:30px;min-width:0;border-radius:9px;background:rgba(255,255,255,.06);border:1px solid transparent;color:var(--ink);font:inherit;font-weight:500;font-size:13px;padding:0 9px;-webkit-user-select:text;user-select:text} input.nm:focus{outline:none;border-color:var(--accent)}
+#model-grid .cat{aspect-ratio:1/0.78} #tabs .tabbtn span{font-size:10.5px}

@@ -14,7 +14,7 @@ const X = 0, Y = 1, Z = 2;
 export class Multibody {
   /**
    * @param {Array} defs 위상 순서(부모가 먼저)의 몸체 정의
-   *   {name, parent(이름|null), type:'R'|'P', axis:[3], offset:[3], mass, com:[3], inertia:[Ixx,Iyy,Izz]}
+   *   {name, parent(이름|null), type:'R'|'P', axis:[3], offset:[3], mass, com:[3], inertia:[Ixx,Iyy,Izz(,Ixy,Ixz,Iyz)]}
    */
   constructor(defs, gravity = 9.80665) {
     const n = (this.n = defs.length);
@@ -46,6 +46,7 @@ export class Multibody {
       this.mass[i] = d.mass || 0;
       const I = d.inertia || [0, 0, 0];
       this.inertia[6 * i] = I[0]; this.inertia[6 * i + 1] = I[1]; this.inertia[6 * i + 2] = I[2];
+      if (I.length >= 6) { this.inertia[6 * i + 3] = I[3]; this.inertia[6 * i + 4] = I[4]; this.inertia[6 * i + 5] = I[5]; } // 비대각 성분(xy xz yz): 기울어진 부품용
     }
     this.baseMass.set(this.mass); this.baseCom.set(this.com); this.baseInertia.set(this.inertia);
 

@@ -2,7 +2,7 @@
 // 인체 측정: Winter(2009) 분절 길이·질량 비율. 근육 최대 힘/최적 섬유 길이: Holzbaur(2005), Delp(1990) 계열 값을
 // 기능 그룹으로 묶어 사용. 모멘트암은 문헌 대표값(관절각 다항식).
 import { MskSubject, D2R, clamp, smooth } from './bio.js';
-import { SURF, CONTACT } from './human_surf.js';
+import { SURF, CONTACT, HAND, HAND_CUP } from './human_surf.js';
 
 export const SEG = {
   pelvis: 'root_rz', torso: 'lum_rot', head: 'neck_rot',
@@ -60,10 +60,14 @@ const SITES_SIDE = [
   ['wristp', '손목 안쪽(맥박)', 'forearm', [0, -0.235, 0.02], [0, 0, 1], 'pulse', {}, 'farm'],
   ['hand', '손등', 'hand', [0, -0.06, -0.015], [0, 0, -1], 'mount', {}, 'hand'],
   ['finger', '손끝', 'hand', [0, -0.175, 0.01], [0, 0, 1], 'pulse', {}, 'hand'],
+  ['palm', '손바닥', 'hand', [0.004, -0.062, 0.02], [0, 0, 1], 'mount', {}, 'hand'],
+  ['ulnar', '손날(새끼손가락 쪽)', 'hand', [0.04, -0.074, 0.006], [1, 0, 0], 'mount', {}, 'hand'],
   ['pec', '대흉근', 'torso', [-0.09, 0.3, 0.112], [0, 0, 1], 'muscle', { mus: { PEC_MAJ: 1 }, chest: true }, 'torso'],
   ['lat', '광배근', 'torso', [-0.125, 0.18, -0.09], [-0.4, 0, -0.9], 'muscle', { mus: { LAT: 1 } }, 'torso'],
   ['erector', '척추기립근', 'torso', [-0.04, 0.02, -0.098], [0, 0, -1], 'muscle', { tmus: { ES: 1 } }, 'torso'],
   ['abs', '복직근', 'torso', [-0.04, 0.08, 0.1], [0, 0, 1], 'muscle', { tmus: { RA: 1, OBL: 0.3 } }, 'torso'],
+  ['para_t', '등 척추 옆', 'torso', [-0.06, 0.3, -0.11], [0, 0, -1], 'mount', {}, 'torso'],
+  ['para_p', '허리 벨트 척추 옆', 'pelvis', [-0.06, 0.1, -0.1], [0, 0, -1], 'mount', {}, 'pelvis'],
   ['glute', '대둔근', 'pelvis', [-0.09, 0.01, -0.105], [0, 0, -1], 'muscle', { mus: { GMAX: 1, GMED: 0.2 } }, 'pelvis'],
   ['quad', '대퇴직근', 'femur', [0, -0.2, 0.086], [0, 0, 1], 'muscle', { mus: { RF: 1, VAS: 0.4 } }, 'thigh'],
   ['vastus', '외측광근', 'femur', [-0.055, -0.27, 0.05], [-0.7, 0, 0.7], 'muscle', { mus: { VAS: 1, RF: 0.2 } }, 'thigh'],
@@ -171,7 +175,7 @@ export function buildHuman(opt = {}) {
   };
   for (const sd of ['r_', 'l_']) Object.assign(dofs, {
     [sd + 'sh_flex']: { lo: -50, hi: 175, k: 1, d: 1.2, scale: 90 }, [sd + 'sh_abd']: { lo: -30, hi: 85, k: 1, d: 1.2, scale: 70 }, [sd + 'sh_rot']: { lo: -60, hi: 90, k: 0.5, d: 0.6, scale: 45 },
-    [sd + 'elbow']: { lo: -5, hi: 145, k: 0.3, d: 0.5, scale: 70 }, [sd + 'prosup']: { lo: 0, hi: 170, k: 0.1, d: 0.25, scale: 10 },
+    [sd + 'elbow']: { lo: -5, hi: 145, k: 0.3, d: 0.5, scale: 70 }, [sd + 'prosup']: { lo: 0, hi: 175, k: 0.1, d: 0.25, scale: 10 },
     [sd + 'wrist_flex']: { lo: -70, hi: 80, k: 0.2, d: 0.2, scale: 10 }, [sd + 'wrist_dev']: { lo: -30, hi: 20, k: 0.2, d: 0.2, scale: 8 },
     [sd + 'hip_flex']: { lo: -20, hi: 120, k: 2, d: 2.5, scale: 200 }, [sd + 'hip_add']: { lo: -45, hi: 30, k: 3, d: 2.5, scale: 130 }, [sd + 'hip_rot']: { lo: -40, hi: 40, k: 2, d: 1.5, scale: 60 },
     [sd + 'knee']: { lo: -5, hi: 140, k: 1, d: 2, scale: 240 }, [sd + 'ankle']: { lo: -50, hi: 25, k: 2, d: 1, scale: 170 },
@@ -206,7 +210,7 @@ export function buildHuman(opt = {}) {
   for (const sd of ['r', 'l']) for (const r of SITES_SIDE) mkSite(r, sd);
   for (const r of SITES_MID) mkSite(r, '');
   // 부착 부위를 실제 피부 표면(인체 메시)에 맞춘다
-  for (const o of sites) { const f = SURF[o.id]; if (f) { o.pos = [f[0] * s, f[1] * s, f[2] * s]; o.nrm = [f[3], f[4], f[5]]; } }
+  if (!opt.rawSites) for (const o of sites) { const f = SURF[o.id]; if (f) { o.pos = [f[0] * s, f[1] * s, f[2] * s]; o.nrm = [f[3], f[4], f[5]]; } }
   const elec = { nodes: ['torso'], links: [['torso', 'head', 40], ['torso', 'pelvis', 25]] };
   for (const sd of ['r_', 'l_']) elec.links.push(['torso', sd + 'uarm', 60], [sd + 'uarm', sd + 'farm', 110], [sd + 'farm', sd + 'hand', 140], ['pelvis', sd + 'thigh', 50], [sd + 'thigh', sd + 'shank', 90], [sd + 'shank', sd + 'foot', 150]);
   const footDef = (sd) => ({ name: sd, body: bi[sd + '_ankle'], heel: L([0, -0.068, -0.0665]), toe: L([0, -0.068, 0.2]), center: L([0, -0.068, 0.06]) });
@@ -242,6 +246,13 @@ export function buildHuman(opt = {}) {
       { dt: 0.8, e: 0.32, anchor: 'heel', q: { root_rx: 30, knee: 128, hip_flex: 118, ankle: 25, lum_flex: 15, neck_flex: -10, sh_flex: 60, sh_abd: 10, elbow: 25, wrist_flex: 0 } },
       { dt: 1.1, e: 0.2, anchor: 'heel', q: 'base' }] },
   };
+  // 물체와 닿는 손 표면 점(편 손), 허리 압박력 계산에 쓰는 관절·근육
+  spec.skinPts = [['r', bi.r_wrist_dev], ['l', bi.l_wrist_dev]].filter(([sd]) => HAND[sd] && HAND[sd].length).map(([sd, body]) => {
+    const pts = Float64Array.from(HAND[sd], (v) => v * s), c = [0, 0, 0]; for (let k = 0; k < pts.length; k += 3) { c[0] += pts[k]; c[1] += pts[k + 1]; c[2] += pts[k + 2]; }
+    const n = pts.length / 3; c[0] /= n; c[1] /= n; c[2] /= n; let r = 0; for (let k = 0; k < pts.length; k += 3) r = Math.max(r, Math.hypot(pts[k] - c[0], pts[k + 1] - c[1], pts[k + 2] - c[2]));
+    return { side: sd, body, pts, c, r, cup: HAND_CUP };
+  });
+  spec.spine = { joint: bi.lum_flex, body: bi.lum_rot, muscles: ['R_ES', 'L_ES', 'R_RA', 'L_RA', 'R_OBL', 'L_OBL'].map((nm) => mi[nm]) };
   spec.vis = humanVis(s);
   const h = new MskSubject(spec);
   h.mus.fatigueRate = 0; // 기본은 피로 없음(조건 비교를 위해). 실험 탭에서 켤 수 있다.
@@ -397,6 +408,23 @@ function humanScenarios() {
           out.push({ foot: f.name, body: f.body, p: [c[0], Math.min(c[1], 0.01), c[2]], f: [sx * 0.04 * BW * Math.sin(Math.PI * u), V * BW, AP * BW], heel: mb.toWorld(f.body, f.heel, [0, 0, 0]), toe: mb.toWorld(f.body, f.toe, [0, 0, 0]) });
         }
         return out;
+      },
+    },
+    {
+      // 손바닥 위의 물체를 쥐고(발가락으로 눌러 여섯 번째 손가락을 오므림) 손을 뒤집었다가 되돌린다. 팔 운동은 정해 두고, 물체·손가락은 힘으로 풀린다.
+      id: 'grip', cyc: 1, label: '쥐고 뒤집기', icon: 'grip',
+      params: [{ id: 'tempo', label: '1회', unit: 's', min: 7.5, max: 20, step: 0.5, def: 9 }, { id: 'press', label: '발가락 누름', unit: 'N', min: 0, max: 30, step: 1, def: 14 }, { id: 'flip', label: '뒤집기', unit: '', min: 0, max: 1, step: 1, def: 1, toggle: true }],
+      init(h) { h.grfMode = 'stance'; },
+      // 한 주기(초): 오른발 누름(뿌리 오므림) → 왼발 누름(끝 오므림) → 손 뒤집기 → 버티기 → 되돌리기 → 왼발 뗌 → 오른발 뗌
+      tc(h, t) { const T = h.P.tempo; return t - Math.floor(t / T) * T; },
+      win(x, on, off, ru, rd) { return smooth((x - on) / ru) * (1 - smooth((x - off) / rd)); },
+      turn(h, t) { return h.P.flip ? this.win(this.tc(h, t), 2.7, h.P.tempo - 3.5, 1.1, 1.1) : 0; },
+      forces(h, t) { const x = this.tc(h, t), T = h.P.tempo; h.toeF.r = h.P.press * this.win(x, 0.5, T - 1.15, 0.3, 0.25); h.toeF.l = h.P.press * this.win(x, 1.3, T - 2.05, 0.3, 0.25); },
+      target(h, t, out) {
+        baseTo(h, out); const k = this.turn(h, t);
+        // 팔꿈치를 옆구리에 붙이고 아래팔을 앞으로: 어깨를 벌리면 손바닥이 새끼손가락 쪽으로 기울어 물체가 굴러 나간다
+        set(h, out, 'r_sh_flex', -2.5); set(h, out, 'r_sh_abd', 1.5); set(h, out, 'r_sh_rot', -6); set(h, out, 'r_elbow', 91); set(h, out, 'r_prosup', 174 * k); set(h, out, 'r_wrist_flex', 6); set(h, out, 'r_wrist_dev', 0);
+        set(h, out, 'neck_flex', 22); set(h, out, 'neck_rot', -12);
       },
     },
     {

@@ -1,7 +1,7 @@
 // ui_code.js — 코드 편집기, 업로드, 시리얼 모니터·플로터
 import { ic } from './icons.js';
 import { h } from './dom.js';
-import { CODE, SNIPPETS, TUTORIAL } from './examples.js';
+import { CODE, SNIPPETS } from './examples.js';
 
 const KEYS = ['{', '}', '(', ')', ';', '=', '"', ',', '<', '>', '+', '-', '*', '/', '!', '&', '|', '[', ']', '#', '.', '_', '%'];
 const PLOT_COL = ['#35c8ff', '#ff5a48', '#3ddc97', '#ffb547'];
@@ -38,7 +38,7 @@ export class CodePane {
     this.addBtn = !mcu ? h('button', { class: 'chip', html: ic('mcu') + ic('plus'), 'aria-label': 'MCU 보드 추가', onclick: () => { w.addDevice('mcu'); this.ui.board.reset(); this.ui.render(); } }) : null;
     const snip = h('select', { 'aria-label': '예제 코드', style: 'width:118px', onchange: (e) => { const k = e.target.value; if (k && CODE[k]) { this.ta.value = CODE[k]; w.build.code = CODE[k]; this.ui.app.changed(); this._msg(null); } e.target.selectedIndex = 0; } }, h('option', { value: '' }, '예제 코드'), SNIPPETS.map(([k, l]) => h('option', { value: k }, l)));
     // 튜토리얼 코드 단계: 필요한 예제를 한 번에 넣는 버튼
-    const tst = this.ui.tut && TUTORIAL.steps[this.ui.tut.step], want = tst && tst.snippet && !/analogWrite/.test(this.ta.value) ? tst.snippet : null;
+    const tst = this.ui.tut && this.ui.tut.def.steps[this.ui.tut.step], want = tst && tst.snippet && !(tst.mark || /analogWrite/).test(this.ta.value) ? tst.snippet : null;
     const fill = want ? h('button', { class: 'chip', id: 'btn-snip', html: ic('code') + `<span>${(SNIPPETS.find((x) => x[0] === want) || [0, '예제'])[1]}</span>`, onclick: () => { this.ta.value = CODE[want]; w.build.code = CODE[want]; this.ui.app.changed(); this._msg(null); this.ui.render(); } }) : null;
     const top = h('div', { class: 'row' },
       h('button', { class: 'btn', id: 'btn-upload', html: ic('upload') + '<span>업로드</span>', onclick: () => this.upload() }), this.addBtn, fill || snip, h('span', { class: 'grow' }),

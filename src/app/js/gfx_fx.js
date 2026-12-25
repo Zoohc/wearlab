@@ -62,24 +62,40 @@ void main(){
 const DOWN_FS = `
 uniform sampler2D tMap; uniform vec2 uTexel; varying vec2 vUv;
 void main(){
-  vec3 c = texture2D(tMap, vUv).rgb * 4.0;
-  c += texture2D(tMap, vUv + uTexel * vec2(-1.0, -1.0)).rgb; c += texture2D(tMap, vUv + uTexel * vec2(1.0, -1.0)).rgb;
-  c += texture2D(tMap, vUv + uTexel * vec2(-1.0, 1.0)).rgb; c += texture2D(tMap, vUv + uTexel * vec2(1.0, 1.0)).rgb;
-  gl_FragColor = vec4(c / 8.0, 1.0);
+  vec4 c = texture2D(tMap, vUv) * 4.0;
+  c += texture2D(tMap, vUv + uTexel * vec2(-1.0, -1.0)); c += texture2D(tMap, vUv + uTexel * vec2(1.0, -1.0));
+  c += texture2D(tMap, vUv + uTexel * vec2(-1.0, 1.0)); c += texture2D(tMap, vUv + uTexel * vec2(1.0, 1.0));
+  gl_FragColor = c / 8.0;
+}`;
+// 심도 흐림의 첫 단계: 색에 '흐림 정도'를 곱해 담는다. 초점이 맞은 화소는 흐린 사본에 거의 섞이지 않아 선명한 물체 둘레에 빛 번짐이 생기지 않는다.
+const DOFPRE_FS = `
+uniform sampler2D tMap; uniform sampler2D tDepth; uniform vec2 uTexel; uniform vec2 uZ; uniform float uFocus; varying vec2 vUv;
+float coc(vec2 uv){ float dz = abs(uZ.y / (texture2D(tDepth, uv).x * 2.0 - 1.0 + uZ.x)); return smoothstep(0.22, 1.3, abs(dz - uFocus) / max(uFocus, 0.05)); }
+void main(){
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 uv = vUv + vec2(i == 0 || i == 2 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0) * uTexel;
+    vec3 c = texture2D(tMap, uv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); c = min(c, vec3(32.0));
+    float w = max(coc(uv), 0.003); s += vec4(c * w, w);
+  }
+  gl_FragColor = s * 0.25;
 }`;
 const UP_FS = `
-uniform sampler2D tMap; uniform sampler2D tAdd; uniform vec2 uTexel; varying vec2 vUv;
+uniform sampler2D tMap; uniform sampler2D tAdd; uniform vec2 uTexel; uniform float uAddK; varying vec2 vUv;
 void main(){
-  vec3 c = vec3(0.0);
-  c += texture2D(tMap, vUv + uTexel * vec2(-2.0, 0.0)).rgb; c += texture2D(tMap, vUv + uTexel * vec2(2.0, 0.0)).rgb;
-  c += texture2D(tMap, vUv + uTexel * vec2(0.0, -2.0)).rgb; c += texture2D(tMap, vUv + uTexel * vec2(0.0, 2.0)).rgb;
-  c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(-1.0, -1.0)).rgb; c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(1.0, -1.0)).rgb;
-  c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(-1.0, 1.0)).rgb; c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(1.0, 1.0)).rgb;
-  gl_FragColor = vec4(c / 12.0 + texture2D(tAdd, vUv).rgb, 1.0);
+  vec4 c = vec4(0.0);
+  c += texture2D(tMap, vUv + uTexel * vec2(-2.0, 0.0)); c += texture2D(tMap, vUv + uTexel * vec2(2.0, 0.0));
+  c += texture2D(tMap, vUv + uTexel * vec2(0.0, -2.0)); c += texture2D(tMap, vUv + uTexel * vec2(0.0, 2.0));
+  c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(-1.0, -1.0)); c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(1.0, -1.0));
+  c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(-1.0, 1.0)); c += 2.0 * texture2D(tMap, vUv + uTexel * vec2(1.0, 1.0));
+  gl_FragColor = c / 12.0 + texture2D(tAdd, vUv) * uAddK;
 }`;
 const OUT_FS = `
 uniform sampler2D tScene; uniform sampler2D tAO; uniform sampler2D tBloom;
 uniform float uExposure; uniform float uBloom; uniform float uAO; uniform float uVig; uniform float uGrain; uniform float uTime; uniform float uAspect;
+#ifdef USE_DOF
+uniform sampler2D tDepth; uniform sampler2D tDof1; uniform sampler2D tDof2; uniform vec2 uZ; uniform float uFocus; uniform float uDof;
+#endif
 varying vec2 vUv;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 fit(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
@@ -93,9 +109,17 @@ void main(){
 #ifdef USE_AO
   c *= mix(1.0, texture2D(tAO, vUv).r, uAO);
 #endif
+#ifdef USE_DOF
+  { // 심도: 초점 거리에서 멀어질수록 흐린 사본을 섞는다(초점 앞뒤 22 % 안은 선명)
+    float dz = abs(uZ.y / (texture2D(tDepth, vUv).x * 2.0 - 1.0 + uZ.x));
+    float coc = smoothstep(0.22, 1.3, abs(dz - uFocus) / max(uFocus, 0.05)) * uDof;
+    vec4 q1 = texture2D(tDof1, vUv), q2 = texture2D(tDof2, vUv); vec3 b1 = q1.rgb / max(q1.a, 1e-4), b2 = q2.rgb / max(q2.a, 1e-4);
+    c = mix(c, mix(b1, b2, smoothstep(0.45, 1.0, coc)), smoothstep(0.0, 0.45, coc)); }
+#endif
 #ifdef USE_BLOOM
   c += texture2D(tBloom, vUv).rgb * uBloom;
 #endif
+  c *= vec3(1.0, 0.985, 0.97) + vec3(-0.012, 0.004, 0.03) * smoothstep(0.25, 0.0, max(c.r, max(c.g, c.b)));   // 어두운 곳은 살짝 푸르게(색 분리)
   vec2 q = (vUv - 0.5) * vec2(min(1.0, uAspect), min(1.0, 1.0 / uAspect));
   c *= mix(1.0 - uVig, 1.0, smoothstep(0.78, 0.18, length(q)));
   c = aces(c * uExposure);
@@ -113,15 +137,17 @@ export class Pipeline {
     this.quad = new THREE.Mesh(tri, null); this.quad.frustumCulled = false; this.cam = new THREE.Camera();
     this.hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
     this.type = this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    this.o = { msaa: 4, ao: true, aoSamples: 10, bloom: true, refl: true, reflScale: 0.5 };
+    this.o = { msaa: 4, ao: true, aoSamples: 10, bloom: true, refl: true, reflScale: 0.5, dof: false };
+    this.focus = 4; this.dofK = 1;
     this.w = 0; this.h = 0; this.t = 0;
     const U = (v) => ({ value: v });
     this.mAO = mk(AO_FS, { tDepth: U(null), uProj: U(new THREE.Matrix4()), uProjInv: U(new THREE.Matrix4()), uTexel: U(new THREE.Vector2()), uRadius: U(0.3), uIntensity: U(1.0) }, { SAMPLES: 10 });
     this.mBlur = mk(BLUR_FS, { tAO: U(null), tDepth: U(null), uDir: U(new THREE.Vector2()), uZ: U(new THREE.Vector2()) });
     this.mPre = mk(PRE_FS, { tMap: U(null), uTexel: U(new THREE.Vector2()), uThr: U(1.0) });
     this.mDown = mk(DOWN_FS, { tMap: U(null), uTexel: U(new THREE.Vector2()) });
-    this.mUp = mk(UP_FS, { tMap: U(null), tAdd: U(null), uTexel: U(new THREE.Vector2()) });
-    this.mOut = mk(OUT_FS, { tScene: U(null), tAO: U(null), tBloom: U(null), uExposure: U(1.0), uBloom: U(0.09), uAO: U(0.9), uVig: U(0.42), uGrain: U(0.012), uTime: U(0), uAspect: U(1) });
+    this.mUp = mk(UP_FS, { tMap: U(null), tAdd: U(null), uTexel: U(new THREE.Vector2()), uAddK: U(1) });
+    this.mDofPre = mk(DOFPRE_FS, { tMap: U(null), tDepth: U(null), uTexel: U(new THREE.Vector2()), uZ: U(new THREE.Vector2()), uFocus: U(4) });
+    this.mOut = mk(OUT_FS, { tScene: U(null), tAO: U(null), tBloom: U(null), uExposure: U(1.0), uBloom: U(0.09), uAO: U(0.9), uVig: U(0.42), uGrain: U(0.012), uTime: U(0), uAspect: U(1), tDepth: U(null), tDof1: U(null), tDof2: U(null), uZ: U(new THREE.Vector2()), uFocus: U(4), uDof: U(1) });
     this.vcam = new THREE.PerspectiveCamera(); this.reflVP = new THREE.Matrix4(); this.reflOn = false;
     this._m = new THREE.Matrix4(); this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._c = new THREE.Vector3();
     this.rts = [];
@@ -139,9 +165,10 @@ export class Pipeline {
     if (o.ao) { this.ao1 = this._rt(hw, hh, { type: THREE.UnsignedByteType }); this.ao2 = this._rt(hw, hh, { type: THREE.UnsignedByteType }); }
     this.down = []; this.up = [];
     if (o.bloom) { let bw = hw, bh = hh; for (let i = 0; i < 5 && Math.min(bw, bh) > 8; i++) { this.down.push(this._rt(bw, bh)); if (i < 4) this.up.push(this._rt(bw, bh)); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); } }
+    if (o.dof) { const qw = Math.ceil(hw / 2), qh = Math.ceil(hh / 2); this.dofA = this._rt(hw, hh); this.dofB = this._rt(qw, qh); this.dofC = this._rt(hw, hh); this.dofD = this._rt(Math.ceil(qw / 2), Math.ceil(qh / 2)); this.dofE = this._rt(qw, qh); }
     if (o.refl) this.refl = this._rt(Math.ceil(w * o.reflScale), Math.ceil(h * o.reflScale), { depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); else this.refl = null;
     if (this.mAO.defines.SAMPLES !== o.aoSamples) { this.mAO.defines.SAMPLES = o.aoSamples; this.mAO.needsUpdate = true; }
-    const d = {}; if (o.ao) d.USE_AO = ''; if (o.bloom && this.down.length) d.USE_BLOOM = ''; this.mOut.defines = d; this.mOut.needsUpdate = true;
+    const d = {}; if (o.ao) d.USE_AO = ''; if (o.bloom && this.down.length) d.USE_BLOOM = ''; if (o.dof) d.USE_DOF = ''; this.mOut.defines = d; this.mOut.needsUpdate = true;
   }
   _pass(mat, target) { this.quad.material = mat; this.r.setRenderTarget(target); this.r.render(this.quad, this.cam); }
   /** 바닥(y=0) 거울상을 그린다. hide: 반사에 넣지 않을 물체들 */
@@ -176,8 +203,15 @@ export class Pipeline {
       this.mPre.uniforms.tMap.value = this.scene.texture; this.mPre.uniforms.uTexel.value.set(0.5 / this.w, 0.5 / this.h); this._pass(this.mPre, D[0]);
       for (let i = 1; i < D.length; i++) { this.mDown.uniforms.tMap.value = D[i - 1].texture; this.mDown.uniforms.uTexel.value.set(0.5 / D[i - 1].width, 0.5 / D[i - 1].height); this._pass(this.mDown, D[i]); }
       let src = D[D.length - 1];
-      for (let i = D.length - 2; i >= 0; i--) { const u = this.mUp.uniforms; u.tMap.value = src.texture; u.tAdd.value = D[i].texture; u.uTexel.value.set(0.5 / src.width, 0.5 / src.height); this._pass(this.mUp, Up[i]); src = Up[i]; }
+      for (let i = D.length - 2; i >= 0; i--) { const u = this.mUp.uniforms; u.tMap.value = src.texture; u.tAdd.value = D[i].texture; u.uAddK.value = 1; u.uTexel.value.set(0.5 / src.width, 0.5 / src.height); this._pass(this.mUp, Up[i]); src = Up[i]; }
       bloom = src;
+    }
+    if (o.dof) { // 흐린 사본 두 벌(약한 것, 센 것): 줄였다가 키우는 이중 필터
+      const dn = (src, dst) => { this.mDown.uniforms.tMap.value = src.texture; this.mDown.uniforms.uTexel.value.set(0.5 / src.width, 0.5 / src.height); this._pass(this.mDown, dst); };
+      const up = (src, dst) => { const v = this.mUp.uniforms; v.tMap.value = src.texture; v.tAdd.value = null; v.uAddK.value = 0; v.uTexel.value.set(0.5 / src.width, 0.5 / src.height); this._pass(this.mUp, dst); };
+      { const v = this.mDofPre.uniforms; v.tMap.value = this.scene.texture; v.tDepth.value = this.scene.depthTexture; v.uTexel.value.set(0.5 / this.w, 0.5 / this.h); v.uZ.value.set(P.elements[10], -P.elements[14]); v.uFocus.value = this.focus; this._pass(this.mDofPre, this.dofA); }
+      dn(this.dofA, this.dofB); up(this.dofB, this.dofC); dn(this.dofB, this.dofD); up(this.dofD, this.dofE);
+      const v = this.mOut.uniforms; v.tDepth.value = this.scene.depthTexture; v.tDof1.value = this.dofC.texture; v.tDof2.value = this.dofE.texture; v.uZ.value.set(P.elements[10], -P.elements[14]); v.uFocus.value = this.focus; v.uDof.value = this.dofK;
     }
     const u = this.mOut.uniforms; u.tScene.value = this.scene.texture; u.tAO.value = o.ao ? this.ao1.texture : null; u.tBloom.value = bloom ? bloom.texture : null; u.uTime.value = this.t; u.uAspect.value = this.w / this.h;
     this._pass(this.mOut, null);

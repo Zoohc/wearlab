@@ -28,6 +28,14 @@ export class Measure {
       out.push({ group: '관절 각도', items: [...s.sites.values()].filter((x) => x.kind === 'joint').map((x) => ({ label: x.label, unit: '°', fn: () => s.sense('angle', x.id) * R2D })) });
       out.push({ group: '근육 활성도', items: s.mus.specs.map((m, i) => ({ label: m.label, unit: '%', fn: () => s.mus.act[i] * 100 })) });
     }
+    if (s.mech && !s.mech.empty) { // 사용자 기구: 이음 각도, 닿는 힘, 요소가 받는 힘, 물체 높이
+      const c = () => w.subj.mech, it = [];
+      for (const l of s.mech.links) { const nm = l.src.name || l.id; if (l.dof >= 0) it.push({ label: nm + (l.src.joint === 'slide' ? ' 위치' : ' 각도'), unit: l.src.joint === 'slide' ? 'mm' : '°', fn: () => { const k = c() && c().linkById.get(l.id); return k && k.dof >= 0 ? w.subj.mb.q[k.dof] * (l.src.joint === 'slide' ? 1000 : R2D) : 0; } }); it.push({ label: nm + ' 닿는 힘', unit: 'N', fn: () => { const k = c() && c().linkById.get(l.id); return k ? k.fnAvg : 0; } }); }
+      for (const e of s.mech.elems) { const nm = e.src.name || e.id; it.push({ label: nm + ' 힘', unit: 'N', fn: () => { const k = c() && c().elemById.get(e.id); return k ? -k.T : 0; } }, { label: nm + ' 길이', unit: 'mm', fn: () => { const k = c() && c().elemById.get(e.id); return k ? k.L * 1000 : 0; } }); }
+      for (const o of s.mech.objs) it.push({ label: (o.src.name || o.id) + ' 높이', unit: 'cm', fn: () => { const k = c() && c().objs.find((x) => x.id === o.id); return k ? k.p[1] * 100 : 0; } });
+      out.push({ group: '기구', items: it });
+    }
+    if (s.spec && s.spec.spine) out[0].items.push({ label: '허리 압박력', unit: 'N', fn: () => w.subj.spineAvg || 0 });
     for (const d of w.build.devices) {
       const def = CAT[d.type], items = def.pins.map((p) => ({ label: `${d.id}.${p.id}`, unit: 'V', fn: () => w.pinVolt(d.id + '.' + p.id), dev: d.id }));
       if (def.read) { const env = { subj: s }; let rd = []; try { rd = def.read(d, env); } catch (_) { rd = []; }
@@ -92,6 +100,12 @@ export class Measure {
       T.push(['대사율', met.toFixed(0), 'W · ' + (met / mass).toFixed(1) + ' W/kg', d], ['심박', s.hr.toFixed(0), 'bpm', '']);
       let f = 0; for (const g of s.grf || []) f += g.f[1]; if (s.grf && s.grf.length) T.push(['지면반력', f.toFixed(0), 'N', '']);
       let tq = 0; for (let i = 0; i < s.tauDev.length; i++) tq = Math.max(tq, Math.abs(s.tauDevLast ? s.tauDevLast[i] : s.tauDev[i])); T.push(['보조 토크', tq.toFixed(1), 'N·m', '']);
+      if (s.spec.spine) { const sp = a ? a.spine : s.spineAvg; let ds = ''; if (a && b && a.valid && b.spine) { const r = (a.spine - b.spine) / Math.max(b.spine, 1e-6) * 100; ds = `<div class="d dl ${r < -0.5 ? 'dn' : r > 0.5 ? 'up' : ''}" style="text-align:left">${r > 0 ? '+' : ''}${r.toFixed(1)} %</div>`; } T.push(['허리 압박력', sp.toFixed(0), 'N', ds]); }
+      const mc = s.mech;
+      if (mc && !mc.empty) {
+        for (const o of mc.objs) T.push([o.src.name || '물체', !o.live ? '대기' : o.held ? '쥠' : o.p[1] < o.bound + 0.03 ? '바닥' : '놓침', `버팀 ${o.carried} · 떨어뜨림 ${o.drops}`, `<div class="d dl ${o.carried && !o.drops ? 'dn' : o.drops ? 'up' : ''}" style="text-align:left">${(o.m * 1000).toFixed(0)} g</div>`]);
+        const st = mc.elems.filter((e) => e.kind !== 'cable'); if (st.length) { let f = 0; for (const e of st) f += -e.Tavg; T.push(['지지대 미는 힘', f.toFixed(0), 'N · ' + st.length + '개', '']); }
+      }
     } else for (const [k, v] of s.metrics()) T.push([k, v, '', '']);
     let pw = 0, any = false; for (const d of w.build.devices) if (d.type === 'battery' || d.type === 'supply') { pw += d.s.v * d.s.i; any = true; } if (any) T.push(['전원 소비', Math.abs(pw) >= 100 ? pw.toFixed(0) : pw.toFixed(1), 'W', '']);
     tiles.innerHTML = T.map(([k, v, u, d]) => `<div class="tile"><div class="u">${k}</div><div class="v"${v.length > 6 ? ' style="font-size:15px"' : ''}>${v}</div><div class="u">${u}</div>${d}</div>`).join('');

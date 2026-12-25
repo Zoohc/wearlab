@@ -128,10 +128,10 @@ export class MskRig {
   /** 관 모양 겉피부를 치운다(매끄러운 스키닝 메시가 준비되었을 때) */
   dropSkin() { for (const k of this.skin) { if (k.parent) k.parent.remove(k); k.geometry.dispose(); } this.skin.length = 0; }
   setMode(m) {
-    Object.assign(this.mode, m);
-    for (const k of this.skin) { k.visible = this.mode.skin !== 'off'; k.material = this.mode.skin === 'solid' ? this.mats.skinSolid : this.mats.skin; k.castShadow = this.mode.skin === 'solid'; }
-    for (const b of this.bones) b.visible = this.mode.bones && this.mode.skin !== 'solid';
-    const mv = this.mode.muscles && this.mode.skin !== 'solid'; this.belly.visible = mv; this.tendon.visible = mv;
+    Object.assign(this.mode, m); const op = this.mode.skin === 'solid' || this.mode.skin === 'clay';   // 불투명한 겉모습(사람 피부·마네킹)
+    for (const k of this.skin) { k.visible = this.mode.skin !== 'off'; k.material = op ? this.mats.skinSolid : this.mats.skin; k.castShadow = op; }
+    for (const b of this.bones) b.visible = this.mode.bones && !op;
+    const mv = this.mode.muscles && !op; this.belly.visible = mv; this.tendon.visible = mv;
   }
   update(init = false) {
     const mb = this.subj.mb, R = mb.R, o = mb.o, mus = this.subj.mus;
