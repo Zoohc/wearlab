@@ -2,6 +2,9 @@
 import { buildHuman } from '../app/js/human.js';
 import { World } from '../app/js/world.js';
 import { EXAMPLES } from '../app/js/examples.js';
+import { GROUND, groundOf } from '../app/js/mech.js';
+import { Model } from '../app/js/ui_model.js';
+import { buildFrog } from '../app/js/animals.js';
 let ok = true; const T = (name, cond, info = '') => { console.log((cond ? 'PASS ' : 'FAIL ') + name + (info ? '  ' + info : '')); if (!cond) ok = false; };
 const D = Math.PI / 180, G = 9.80665;
 const period = (h, i, steps, dt = 0.001) => { // 관절 i 의 진동 주기(영점을 위로 지나는 간격의 평균)
@@ -134,5 +137,64 @@ const walkRun = (edit, settle = 4, cyc = 4) => {
   for (let i = 0; i < 1500; i++) w.step();
   const q1 = s.mb.q[dof] / D;
   T('케이블에 단 리니어 액추에이터가 줄을 당겨 경첩을 굽힘(힘줄 구동)', q1 > q0 + 20 && e.L < L0 - 0.015 && e.Tavg > 1, `각도 ${q0.toFixed(1)} → ${q1.toFixed(1)}°, 케이블 ${(L0 * 1000).toFixed(1)} → ${(e.L * 1000).toFixed(1)} mm, 장력 ${e.Tavg.toFixed(1)} N`);
+}
+// ---------------------------------------------------------------- 평지(조립대)에서 만들어 몸에 붙이기
+{ // 평지에 세운 기둥 끝의 진자: 몸과 무관하게 세상에 고정되어 있다
+  const h = buildHuman(); h.setScenario('walk', { speed: 1.25, pack: 0 });
+  const L = 0.2, r = 0.005, m = 7850 * Math.PI * r * r * L, I = m * L * L / 3 + 2e-5;
+  h.setMech({ links: [{ id: 'post', parent: GROUND, joint: 'fixed', shape: 'rod', dims: [0.02, 0.4], mat: 'alu' }, { id: 'p', parent: 'link:post', joint: 'hinge', axis: 'x', dir: '-y', shape: 'rod', dims: [2 * r, L], mat: 'steel', lim: [-170, 170], q0: 8, d: 0 }], elems: [], objects: [] });
+  for (let k = 0; k < 600; k++) h.step(0.001);
+  const i = h.bi['m:p'], g = h.gDof; h.mb.q[i] = 8 * D; h.mb.qd[i] = 0;
+  const res = period(h, i, 8000), Tth = 2 * Math.PI * Math.sqrt(I / (m * G * L / 2)), tip = h.mb.toWorld(h.mech.linkById.get('post').b, [0, 0, 0], [0, 0, 0]), gp = groundOf(h).pos;
+  T('평지에 세운 진자의 주기가 이론값과 일치(사람이 옆에서 걷는 동안)', Math.abs(res.T / Tth - 1) < 0.015 && res.aEnd / res.aStart > 0.97, `시뮬 ${res.T.toFixed(4)} s · 이론 ${Tth.toFixed(4)} s · 진폭 유지 ${(res.aEnd / res.aStart * 100).toFixed(1)} %`);
+  T('평지의 고정점은 움직이지 않음', g >= h.n0 && h.mb.q[g] === 0 && h.mb.qd[g] === 0 && Math.hypot(tip[0] - gp[0], tip[1] - gp[1], tip[2] - gp[2]) < 1e-9, `자리 (${tip.map((v) => v.toFixed(2)).join(', ')})`);
+}
+{ // 평지에 무거운 것을 세워도 몸에는 실리지 않는다
+  const run = (mech) => { const h = buildHuman(); h.setScenario('stand'); if (mech) h.setMech(mech); for (let k = 0; k < 2500; k++) h.step(0.001); let f = 0; for (const g of h.grf) f += g.f[1]; return { f, mc: h.massCarried, n0: h.n0, n: h.n, sp: h.spineAvg }; };
+  const a = run(null), b = run({ links: [{ id: 'blk', parent: GROUND, joint: 'fixed', shape: 'bar', dims: [0.2, 0.2, 0.06], mat: 'steel' }, { id: 'arm', parent: 'link:blk', joint: 'hinge', axis: 'x', shape: 'bar', dims: [0.03, 0.2, 0.01], mat: 'steel', lim: [-60, 60], q0: 20 }], elems: [], objects: [] });
+  T('평지에 세운 기구(19 kg)는 몸의 지면반력·허리 압박력·질량에 더해지지 않음', Math.abs(b.f - a.f) < 0.5 && Math.abs(b.mc - a.mc) < 1e-9 && Math.abs(b.sp - a.sp) < 0.5 && b.n0 === a.n0, `지면반력 ${a.f.toFixed(1)} → ${b.f.toFixed(1)} N · 몸이 진 질량 ${b.mc.toFixed(2)} kg · 자유도 ${a.n} → ${b.n}(몸 ${b.n0})`);
+}
+{ // 평지에 놓은 물체: 제자리에 가만히 있고(떨어뜨림으로 세지 않음), 평지에 세운 링크가 내려와 닿는다
+  const ball = { id: 'o', shape: 'ball', dims: [0.064], mass: 0.06, at: 'ground', mu: 0.8 };
+  const h = buildHuman(); h.setScenario('stand'); h.setMech({ links: [], elems: [], objects: [ball] });
+  for (let k = 0; k < 5000; k++) h.step(0.001);
+  const o = h.mech.objs[0], gp = groundOf(h).pos;
+  T('평지의 공은 조립대 위에 가만히 놓여 있음(5초)', o.live && o.drops === 0 && Math.abs(o.p[1] - 0.032) < 0.004 && Math.hypot(o.p[0] - gp[0], o.p[2] - gp[2] - 0.1) < 0.005 && Math.hypot(...o.v) < 0.005, `높이 ${(o.p[1] * 1000).toFixed(1)} mm · 조립대 가운데에서 앞으로 ${((o.p[2] - gp[2]) * 1000).toFixed(0)} mm · 떨어뜨림 ${o.drops}`);
+  const h2 = buildHuman(); h2.setScenario('stand');
+  h2.setMech({ links: [{ id: 'post', parent: GROUND, joint: 'fixed', shape: 'bar', dims: [0.03, 0.09, 0.03], mat: 'alu' }, { id: 'arm', parent: 'link:post', joint: 'hinge', axis: 'x', shape: 'bar', dims: [0.03, 0.14, 0.01], mat: 'alu', lim: [-150, 0], q0: -40, d: 0.004 }], elems: [], objects: [ball] });
+  let fmax = 0, moved = 0; const arm = h2.mech.linkById.get('arm'), o2 = h2.mech.objs[0];
+  for (let k = 0; k < 3000; k++) { h2.step(0.001); fmax = Math.max(fmax, arm.fnAvg); moved = Math.max(moved, Math.hypot(o2.p[0] - gp[0], o2.p[2] - gp[2] - 0.1)); }
+  T('평지에 세운 링크가 중력으로 내려와 공에 얹힘', h2.mb.q[arm.dof] / D < -60 && h2.mb.q[arm.dof] / D > -148 && arm.fnAvg > 0.05 && moved < 0.03 && o2.p[1] > 0.028, `팔 각도 ${(h2.mb.q[arm.dof] / D).toFixed(1)}° · 공을 누르는 힘 ${arm.fnAvg.toFixed(2)} N(최대 ${fmax.toFixed(2)} N) · 공이 밀린 거리 ${(moved * 1000).toFixed(0)} mm · 공 높이 ${(o2.p[1] * 1000).toFixed(1)} mm`);
+}
+{ // 개구리 다리: 평지와 물체 바닥은 받침대 윗면(0.9 m)
+  const f = buildFrog(); f.setMech({ links: [{ id: 'a', parent: GROUND, joint: 'fixed', shape: 'bar', dims: [0.01, 0.03, 0.01], mat: 'pla' }], elems: [], objects: [{ id: 'o', shape: 'ball', dims: [0.02], mass: 0.02, at: 'ground', off: [0, 0.03, 0] }] });
+  for (let k = 0; k < 1500; k++) f.step(0.001);
+  const o = f.mech.objs[0], top = f.mb.toWorld(f.mech.linkById.get('a').b, [0, 0, 0], [0, 0, 0]);
+  T('개구리 다리의 평지는 받침대 위', Math.abs(top[1] - 0.9) < 1e-9 && Math.abs(o.p[1] - 0.91) < 0.003, `조립대 높이 ${top[1].toFixed(3)} m · 공 중심 ${o.p[1].toFixed(4)} m`);
+}
+{ // 모델 탭의 논리: 견본을 평지에 세웠다가 몸에 붙이면 몸에서 바로 만든 것과 똑같다 / 몸에 붙인 것을 평지로 내려 시험하고 다시 붙인다
+  const stub = (w) => ({ w, tab: 'model', state: 'half', g: { mech: { setSel() {}, sync() {}, plateOn: false, platePick: false }, focusMech() { return true; }, focus() {}, reveal() {} }, app: { changed() {} }, render() {}, _sites() {}, setState() {} });
+  const ex = EXAMPLES.find((e) => e.id === 'sixth_finger'), want = JSON.stringify(ex.build.mech.links);
+  const w = new World(); w.addSubject(buildHuman()); w.setActive('human'); w.subj.setScenario('grip', { tempo: 9, press: 14, flip: 1 });
+  const M = new Model(stub(w)); M.setSpace('ground'); M.addPreset('finger');
+  const onG = w.mech.links[0].parent === GROUND && w.mech.objects[0].at === 'ground' && w.subj.mech.links.every((l) => l.ground) && w.subj.gDof >= 0;
+  for (let k = 0; k < 1500; k++) w.step();
+  const base = w.subj.mech.linkById.get('base'), bp = w.subj.mb.toWorld(base.b, base.O, [0, 0, 0]), gp = groundOf(w.subj).pos;
+  T('견본을 평지에 세움(받침이 조립대 가운데, 공도 조립대 위)', onG && Math.hypot(bp[0] - gp[0], bp[2] - gp[2]) < 1e-6 && Math.abs(bp[1] + 0.002) < 1e-6 && w.subj.mech.objs[0].p[1] < 0.05, `받침 (${bp.map((v) => v.toFixed(3)).join(', ')})`);
+  { const c = w.subj.mech, mb = w.subj.mb; let low = 1e9; for (const l of c.links) if (l.dof >= 0) for (const q of l.cols) { const p = mb.toWorld(l.b, q.p, [0, 0, 0]); low = Math.min(low, p[1] - q.r); }
+    const f1 = mb.q[c.linkById.get('f1').dof] / D, f2 = mb.q[c.linkById.get('f2').dof] / D, vmax = Math.max(...c.links.filter((l) => l.dof >= 0).map((l) => Math.abs(mb.qd[l.dof])));
+    T('구동기 없는 마디는 쓰러져 조립대 위에 눕고 판 아래로 꺼지지 않음', low > -0.004 && vmax < 0.5 && f1 > 60, `가장 낮은 곳 ${(low * 1000).toFixed(1)} mm · 첫마디 ${f1.toFixed(0)}° 끝마디 ${f2.toFixed(0)}° · 각속도 ${vmax.toFixed(2)} rad/s`); }
+  M.startAttach(); const hint = M.pickSel(); M.picked('R_ulnar');
+  T('몸에 붙이면 몸에서 바로 만든 견본과 정의가 같음(먼저 권하는 자리 = 원래 자리)', hint === 'R_ulnar' && JSON.stringify(w.mech.links) === want && M.space === 'body' && w.subj.gDof < 0, `권한 자리 ${hint}`);
+  // 예제(부품·배선·코드까지 완성)를 통째로 평지로 내려 구동해 본다: 발가락을 누르면 조립대 위의 손가락이 굽는다
+  w.loadBuild('human', JSON.parse(JSON.stringify(ex.build))); const M2 = new Model(stub(w)); M2.reset();
+  M2.toGround(w.mech.links.find((l) => l.id === 'f2'));
+  const devOk = w.build.devices.filter((d) => d.type === 'servo').every((d) => /^J:f[12]$/.test(d.mount));
+  let qmax = 0, qmin = 1e9; const f1 = () => w.subj.mb.q[w.subj.mech.linkById.get('f1').dof] / D;
+  for (let k = 0; k < 9000; k++) { w.step(); const q = f1(); if (k > 1500) { qmax = Math.max(qmax, q); qmin = Math.min(qmin, q); } }
+  T('평지로 내려도 부품은 그대로 달려 있고, 발가락 누름에 따라 조립대 위에서 굽었다 펴짐(끝이 판에 닿으면 멈춤)', M2.space === 'ground' && devOk && w.mech.links[0].parent === GROUND && w.mech.links[0].home === 'body:R_ulnar' && qmax > 80 && qmin < 15 && !w.build.devices.some((d) => d.fault), `첫마디 각도 ${qmin.toFixed(0)}~${qmax.toFixed(0)}° · 서보 ${w.build.devices.filter((d) => d.type === 'servo').map((d) => d.mount).join(' ')}`);
+  M2.startAttach(); M2.picked('R_ulnar'); const o = w.subj.mech.objs[0]; o.live = false; o.drops = 0; o.carried = 0;
+  for (let k = 0; k < 30000; k++) w.step();
+  T('다시 손날에 붙이면 원래대로 공을 쥐고 뒤집음', JSON.stringify(w.mech.links) === want && o.carried >= 2 && o.drops === 0, `버팀 ${o.carried} · 떨어뜨림 ${o.drops}`);
 }
 process.exit(ok ? 0 : 1);

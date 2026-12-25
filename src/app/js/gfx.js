@@ -7,6 +7,7 @@ import { SkinRig, loadSkinAsset, bandGeometry, skinMaterial, ghostMaterial } fro
 import { Pipeline, studioEnv } from './gfx_fx.js';
 import { CAT } from './devices.js';
 import { MechView } from './gfx_mech.js';
+import { groundOf } from './mech.js';
 import { Stage } from './gfx_stage.js';
 
 // 자리: 피험체는 모두 무대 가운데에 놓인다. pos = 기준점, dir = 기본 카메라 방향, bench = 몸에 달지 않은 부품을 놓는 곳
@@ -261,8 +262,8 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
   _bounds(id) {
     const s = this.world.subjects.get(id), sp = STATIONS[id].pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], a = [0, 0, 0];
     const add = (x, y, z) => { if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x > hi[0]) hi[0] = x; if (y > hi[1]) hi[1] = y; if (z > hi[2]) hi[2] = z; };
-    if (s.mb) { s.mb.fk(); const o = s.mb.o; for (let i = 0; i < s.mb.n; i++) if (s.mb.mass[i] > 0) add(o[3 * i], o[3 * i + 1], o[3 * i + 2]); }
-    for (const st of s.sites.values()) if (s.siteWorld(st.id, a)) add(a[0], a[1], a[2]);
+    if (s.mb) { s.mb.fk(); const o = s.mb.o; for (let i = 0, nb = s.n0 || s.mb.n; i < nb; i++) if (s.mb.mass[i] > 0) add(o[3 * i], o[3 * i + 1], o[3 * i + 2]); }
+    for (const st of s.sites.values()) if (!st.mech && s.siteWorld(st.id, a)) add(a[0], a[1], a[2]); // 몸의 범위: 만든 기구(평지에 세운 것 포함)는 넣지 않는다
     if (lo[0] > hi[0]) return { c: [sp[0], sp[1] + 0.3, sp[2]], h: [0.3, 0.3, 0.3] };
     const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), pad = 0.05 * ext + 0.012;
     return { c: [sp[0] + (lo[0] + hi[0]) / 2, sp[1] + (lo[1] + hi[1]) / 2, sp[2] + (lo[2] + hi[2]) / 2], h: [(hi[0] - lo[0]) / 2 + pad, (hi[1] - lo[1]) / 2 + pad, (hi[2] - lo[2]) / 2 + pad] };
@@ -272,13 +273,18 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
     this._fit(this._bounds(id), new THREE.Vector3(...st.dir).normalize(), instant, id);
   }
   /** 만든 기구가 화면에 꽉 차게 다가간다. 몸의 바깥쪽에서 기구를 바라보는 방향을 고른다. */
-  focusMech(instant) {
-    const w = this.world, s = w.subj, c = s.mech; if (!c || c.empty || !s.mb) return false;
+  /** where: 'ground' = 평지(조립대)에 세운 것만, 'body' = 몸에 붙인 것만, 없으면 전부. 평지를 골랐는데 아직 아무것도 없으면 빈 조립대를 본다. */
+  focusMech(instant, where) {
+    const w = this.world, s = w.subj, c = s.mech; if (!s.mb || (!(c && !c.empty) && where !== 'ground')) return false;
     const sp = STATIONS[w.active].pos, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], a = [0, 0, 0], mb = s.mb; mb.fk();
     const add = (p, r = 0) => { for (let k = 0; k < 3; k++) { if (p[k] - r < lo[k]) lo[k] = p[k] - r; if (p[k] + r > hi[k]) hi[k] = p[k] + r; } };
-    for (const l of c.links) for (const q of l.cols) add(mb.toWorld(l.b, q.p, a), q.r);
-    for (const e of c.elems) { add(mb.toWorld(e.A.b, e.A.p, a), 0.01); add(mb.toWorld(e.B.b, e.B.p, a), 0.01); }
-    for (const o of c.objs) if (o.live) add(o.p, o.bound); else { const hs = s.sites.get(o.src.at || 'R_palm'); if (hs && hs.body != null) add(mb.toWorld(hs.body, hs.pos, a), o.bound * 2); }
+    const use = (onG) => !where || (where === 'ground') === !!onG;
+    if (c) {
+      for (const l of c.links) if (use(l.ground)) for (const q of l.cols) add(mb.toWorld(l.b, q.p, a), q.r);
+      for (const e of c.elems) if (use(e.ground)) { add(mb.toWorld(e.A.b, e.A.p, a), 0.01); add(mb.toWorld(e.B.b, e.B.p, a), 0.01); }
+      for (const o of c.objs) { const og = o.src.at === 'ground'; if (!use(og) || (where === 'body' && o.src.at === 'none')) continue; if (o.live) add(o.p, o.bound); else { const hs = s.sites.get(o.src.at || 'R_palm'); if (hs && hs.body != null) add(mb.toWorld(hs.body, hs.pos, a), o.bound * 2); } }
+    }
+    if (where === 'ground') { const g = groundOf(s), k = lo[0] > hi[0] ? 0.42 : 0.2; add([g.pos[0], g.pos[1] + g.half * k * 0.5, g.pos[2]], g.half * k); } // 조립대 가운데는 늘 화면에 든다
     if (lo[0] > hi[0]) return false;
     const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 0.08), pad = 0.55 * ext + 0.03, bb = { c: [sp[0] + (lo[0] + hi[0]) / 2, sp[1] + (lo[1] + hi[1]) / 2, sp[2] + (lo[2] + hi[2]) / 2], h: [(hi[0] - lo[0]) / 2 + pad, (hi[1] - lo[1]) / 2 + pad, (hi[2] - lo[2]) / 2 + pad] };
     const body = this._bounds(w.active), dir = new THREE.Vector3(bb.c[0] - body.c[0], 0, bb.c[2] - body.c[2]);
@@ -291,7 +297,7 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
     const a = [0, 0, 0]; if (!s.siteWorld(siteId, a)) return false; const sp = STATIONS[w.active].pos, v = this.tmpV.set(sp[0] + a[0], sp[1] + a[1], sp[2] + a[2]).project(this.camera);
     const [W, H] = this.size, [ib, ir, it = 0] = this.inset, x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, m = 26; // 시야 이동이 투영에 들어 있으므로 화면 좌표 그대로다
     if (v.z < 1 && x > m && x < W - ir - m && y > it + m && y < H - ib - m) return false;
-    if (st.mech) this.focusMech(false); else this.focus(w.active, false);
+    if (st.mech) { const c = s.mech, lk = st.link || st.jlink, it = c && (lk ? c.linkById.get(lk) : st.elem ? c.elemById.get(st.elem) : null); this.focusMech(false, it && it.ground ? 'ground' : 'body'); } else this.focus(w.active, false);
     return true;
   }
   _fit(bb, dir, instant, id) {
@@ -429,6 +435,8 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
   _route(subj, sa, sb, A, B, out) {
     if (subj.id !== 'human' || !sa || !sb || sa.body == null || sb.body == null) return null;
     const mb = subj.mb, s = subj.geom.s, bi = subj.bi, R = mb.R, o = mb.o;
+    const offBody = (b) => { while (b >= subj.n0) { b = mb.parent[b]; if (b < 0) return true; } return false; };   // 평지(조립대)에 세운 기구에 달린 부품: 몸을 따라가는 길이 없다
+    if (offBody(sa.body) || offBody(sb.body)) return null;
     const cls = (b) => { // 몸체 → [부위, 좌우, 단계]. 기구의 링크는 붙어 있는 원래 몸체로 본다
       while (b >= subj.n0) b = mb.parent[b]; const nm = mb.names[b], sd = nm[1] === '_' ? nm[0] : '';
       if (/wrist/.test(nm)) return ['arm', sd, 3]; if (/elbow|prosup/.test(nm)) return ['arm', sd, 2]; if (/_sh_/.test(nm)) return ['arm', sd, 1];
@@ -513,7 +521,9 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
     }
     const hits = this.ray.intersectObjects(this.devRoot.children, true);
     for (const hit of hits) { let o = hit.object; while (o && !o.userData.dev) o = o.parent; if (o) return { dev: o.userData.dev }; }
-    const mp = this.mech.pick(this.ray); if (mp) return { mech: mp };
+    const mp = this.mech.pick(this.ray); if (mp && !this.mech.platePick) return { mech: mp };
+    if (this.mech.pickPlate(this.ray)) return { plate: true };       // 평지(조립대)를 눌렀다
+    if (mp) return { mech: mp };
     return null;
   }
   // ------------------------------------------------------------ 소품
@@ -560,7 +570,7 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
   /** 피험체가 자리를 벗어나면(넘어짐 등) 시선과 조명이 따라간다 */
   _follow(dt) {
     const s = this.world.subj; if (!s.mb) return; const o = s.mb.o, sp = STATIONS[this.world.active].pos; let x = 0, y = 0, z = 0, n = 0, lo = 1e9, hi = -1e9;
-    for (let i = 0; i < s.mb.n; i++) if (s.mb.mass[i] > 0) { x += o[3 * i]; y += o[3 * i + 1]; z += o[3 * i + 2]; n++; lo = Math.min(lo, o[3 * i + 1]); hi = Math.max(hi, o[3 * i + 1]); }
+    for (let i = 0, nb = s.n0 || s.mb.n; i < nb; i++) if (s.mb.mass[i] > 0) { x += o[3 * i]; y += o[3 * i + 1]; z += o[3 * i + 2]; n++; lo = Math.min(lo, o[3 * i + 1]); hi = Math.max(hi, o[3 * i + 1]); } // 몸의 몸체만(만든 기구·조립대는 빼고)
     if (!n) return; const c = this.tmpV.set(sp[0] + x / n, sp[1] + (lo + hi) / 2, sp[2] + z / n);
     if (!this.track || this.trackId !== this.world.active) { this.track = c.clone(); this.trackId = this.world.active; return; }
     const d = this.tmpN.subVectors(c, this.track); if (d.lengthSq() < 1e-8) return;
@@ -579,7 +589,7 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
     if (sk) { const u = sk.solid.userData.u; if (u && u.uKeyDir) { u.uKeyDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.camera.matrixWorldInverse); u.uKeyCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity); } if (sk.ghost.userData.u) sk.ghost.userData.u.uTime.value = now; }
     // 힘판: 발마다 압력 중심과 세기(체중 대비)
     const s = w.subj, U = this.plateU; U.uCop.value[0].z = U.uCop.value[1].z = 0;
-    if (w.active === 'human' && s.grf && this.plates[0].visible) { const bw = s.mb.totalMass() * 9.81; let i = 0; for (const g of s.grf) { if (i > 1) break; U.uCop.value[i].set(g.p[0], g.p[2], Math.max(0, g.f[1]) / bw * 1.8, 0); const dx = g.toe[0] - g.heel[0], dz = g.toe[2] - g.heel[2], l = Math.hypot(dx, dz) || 1; U.uDir.value[i].set(dx / l, dz / l); i++; } }
+    if (w.active === 'human' && s.grf && this.plates[0].visible) { const bw = (s.massCarried || s.mb.totalMass()) * 9.81; let i = 0; for (const g of s.grf) { if (i > 1) break; U.uCop.value[i].set(g.p[0], g.p[2], Math.max(0, g.f[1]) / bw * 1.8, 0); const dx = g.toe[0] - g.heel[0], dz = g.toe[2] - g.heel[2], l = Math.hypot(dx, dz) || 1; U.uDir.value[i].set(dx / l, dz / l); i++; } }
   }
   // ------------------------------------------------------------ 프레임
   frame(dtMs) {
@@ -590,7 +600,7 @@ for (int i = 0; i < 2; i++) { vec2 d = vWp.xz - uCop[i].xy; float al = dot(d, uD
     const rig = this.rigs.get(w.active), sk = this.skins.get(w.active); if (w.subj.mb) w.subj.mb.fk(); rig.update(); if (sk) sk.update();
     this._follow(dt); this.controls.update();
     if (this.mech.sync(w.subj)) this._sites();
-    this.mech.update(w.subj, STATIONS[w.active].pos);
+    this.mech.update(w.subj, STATIONS[w.active].pos); this.mech.updatePlate(w.subj, STATIONS[w.active].pos);
     this._updateProps(dt); this._placeDevices(dt); this._wires(); this._placeSites();
     this._atmos(dt, sk);
     this.floorU.tRefl.value = this.fx.refl ? this.fx.refl.texture : null; this.floorU.uReflK.value = this.fx.refl ? 0.85 : 0;

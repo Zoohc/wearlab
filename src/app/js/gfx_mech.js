@@ -1,7 +1,7 @@
 // gfx_mech.js — 사용자가 만든 기구(링크·이음·스프링·케이블·지지대·시험 물체)의 3D 표시와 선택
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { MATS } from './mech.js';
+import { MATS, groundOf } from './mech.js';
 
 const UP = new THREE.Vector3(0, 1, 0), ACC = 0x35c8ff;
 const setBody = (M, R, o, i, sp) => { const k = 9 * i, j = 3 * i; M.set(R[k], R[k + 1], R[k + 2], o[j] + sp[0], R[k + 3], R[k + 4], R[k + 5], o[j + 1] + sp[1], R[k + 6], R[k + 7], R[k + 8], o[j + 2] + sp[2], 0, 0, 0, 1); return M; };
@@ -20,7 +20,34 @@ export class MechView {
     this.objMat = { ball: new THREE.MeshPhysicalMaterial({ color: 0xcfe03a, roughness: 0.92, sheen: 1, sheenRoughness: 0.5, sheenColor: 0xf4ffb0 }), cyl: new THREE.MeshPhysicalMaterial({ color: 0xd04a2f, roughness: 0.3, metalness: 0.75, clearcoat: 0.6, clearcoatRoughness: 0.2 }), box: new THREE.MeshPhysicalMaterial({ color: 0xc19a62, roughness: 0.78 }) };
     this.giz = new THREE.Group(); this.giz.matrixAutoUpdate = false; this.giz.visible = false; this.group.add(this.giz);
     this.gizMat = new THREE.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0.85, depthTest: false });
+    this.plate = null; this.plateOn = false; this.platePick = false; // 평지(조립대): 보일지, 눌러 고를 수 있는지
   }
+  /** 평지(조립대): 몸 옆 바닥의 눈금판(가는 줄 1 cm, 굵은 줄 5 cm). 여기에 세운 기구는 몸과 따로 논다. */
+  _mkPlate() {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 500; const g = cv.getContext('2d');   // 한 장 = 10 cm
+    g.fillStyle = '#2b3542'; g.fillRect(0, 0, 500, 500);
+    for (let i = 0; i <= 10; i++) { const major = i % 5 === 0, x = i * 50; g.fillStyle = major ? 'rgba(120,215,255,0.8)' : 'rgba(170,205,235,0.26)'; const t = major ? 3 : 1.5; g.fillRect(x - t / 2, 0, t, 500); g.fillRect(0, x - t / 2, 500, t); }
+    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const grp = new THREE.Group(); grp.visible = false;
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: tex, color: 0xa9bfd9, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.05, emissive: 0x16384a, emissiveIntensity: 0.35, emissiveMap: tex })); top.rotation.x = -Math.PI / 2; top.receiveShadow = true; grp.add(top);
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.701, 0.714, 4, 1), new THREE.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0.95 })); rim.rotation.x = -Math.PI / 2; rim.rotation.z = Math.PI / 4; rim.position.y = 0.0006; grp.add(rim); // 네모 테두리(빛 번짐을 받는다)
+    const dot = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.018, 24), new THREE.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0.9 })); dot.rotation.x = -Math.PI / 2; dot.position.y = 0.0008; grp.add(dot);           // 가운데 = 붙일 자리의 원점
+    const fwd = new THREE.Mesh(new THREE.PlaneGeometry(0.006, 0.07), new THREE.MeshBasicMaterial({ color: ACC, transparent: true, opacity: 0.8 })); fwd.rotation.x = -Math.PI / 2; fwd.position.set(0, 0.0008, 0.06); grp.add(fwd);  // 길이 방향(+)
+    this.g.scene.add(grp); this.plate = { grp, top, rim, dot, fwd, tex, half: 0 };
+    return this.plate;
+  }
+  /** 매 프레임: 조립대를 자리에 놓고, 보일지와 강조를 정한다 */
+  updatePlate(subj, sp) {
+    const c = subj.mech, want = !!subj.mb && !!subj.setMech && (this.plateOn || this.platePick || !!(c && (c.gDof >= 0 || c.objs.some((o) => o.src.at === 'ground'))));
+    if (!want) { if (this.plate) this.plate.grp.visible = false; return; }
+    const P = this.plate || this._mkPlate(), g = groundOf(subj);
+    if (P.half !== g.half) { P.half = g.half; const sz = 2 * g.half; P.top.scale.set(sz, sz, 1); P.tex.repeat.set(sz / 0.1, sz / 0.1); P.rim.scale.setScalar(sz); P.dot.scale.setScalar(Math.min(1, g.half / 0.3) * 1.0); P.fwd.scale.setScalar(Math.min(1, g.half / 0.3)); P.fwd.position.z = 0.06 * Math.min(1, g.half / 0.3); }
+    P.grp.position.set(sp[0] + g.pos[0], sp[1] + g.pos[1] + 0.0014, sp[2] + g.pos[2]); P.grp.visible = true;
+    const pulse = this.platePick ? 0.6 + 0.4 * Math.sin(performance.now() / 170) : 0;
+    P.top.material.emissiveIntensity = 0.35 + 1.4 * pulse; P.rim.material.opacity = this.platePick ? 0.6 + 0.4 * pulse : this.plateOn ? 0.95 : 0.45;
+  }
+  /** 광선이 조립대에 맞았는가(고르는 중일 때만) */
+  pickPlate(ray) { return !!(this.platePick && this.plate && this.plate.grp.visible && ray.intersectObject(this.plate.top, false).length); }
   mat(key) {
     if (!this.mats.has(key)) { const m = MATS[key] || MATS.pla; this.mats.set(key, new THREE.MeshPhysicalMaterial({ color: m.color, roughness: m.rough, metalness: m.metal, clearcoat: key === 'pla' || key === 'cf' ? 0.35 : 0, clearcoatRoughness: 0.35, emissive: 0x000000 })); }
     return this.mats.get(key);

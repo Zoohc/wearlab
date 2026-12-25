@@ -247,6 +247,7 @@ export function buildHuman(opt = {}) {
       { dt: 1.1, e: 0.2, anchor: 'heel', q: 'base' }] },
   };
   // 물체와 닿는 손 표면 점(편 손), 허리 압박력 계산에 쓰는 관절·근육
+  spec.ground = { pos: [-0.95, 0, 0.1], half: 0.3 };   // 평지(조립대): 오른쪽 바닥. 작업대(왼쪽)와 트레드밀을 피한 자리
   spec.skinPts = [['r', bi.r_wrist_dev], ['l', bi.l_wrist_dev]].filter(([sd]) => HAND[sd] && HAND[sd].length).map(([sd, body]) => {
     const pts = Float64Array.from(HAND[sd], (v) => v * s), c = [0, 0, 0]; for (let k = 0; k < pts.length; k += 3) { c[0] += pts[k]; c[1] += pts[k + 1]; c[2] += pts[k + 2]; }
     const n = pts.length / 3; c[0] /= n; c[1] /= n; c[2] /= n; let r = 0; for (let k = 0; k < pts.length; k += 3) r = Math.max(r, Math.hypot(pts[k] - c[0], pts[k + 1] - c[1], pts[k + 2] - c[2]));
@@ -283,7 +284,7 @@ function humanScenarios() {
       let lo = -25, hi = 85;
       for (let it = 0; it < 22; it++) {
         const mid = 0.5 * (lo + hi);
-        q.set(h.basePose); poseFn(h, q, u, mid); sc.q.set(q); sc.fk(); sc.centerOfMass(com);
+        q.set(h.basePose); poseFn(h, q, u, mid); sc.q.set(q); sc.fk(); sc.centerOfMass(com, h.gDof);
         if (com[2] > 0.065 * h.geom.s) hi = mid; else lo = mid;
       }
       tab.push([u, 0.5 * (lo + hi)]);
@@ -395,7 +396,7 @@ function humanScenarios() {
         out[h.bi.root_ty] = -(-Math.log(acc) / beta - 1) + 0.004;
       },
       grf(h, t) {
-        const ph = this.phase(h, t), mb = h.mb, BW = mb.totalMass() * mb.g, v = h.P.speed / 1.25, out = [];
+        const ph = this.phase(h, t), mb = h.mb, BW = (h.massCarried || mb.totalMass()) * mb.g, v = h.P.speed / 1.25, out = [];
         for (const [f, off, sx] of [[h.spec.feet[0], 0, 1], [h.spec.feet[1], 0.5, -1]]) {
           let p = ph + off; p -= Math.floor(p);
           if (p >= 0.62) continue;

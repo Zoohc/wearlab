@@ -103,7 +103,7 @@ export class Measure {
       if (s.spec.spine) { const sp = a ? a.spine : s.spineAvg; let ds = ''; if (a && b && a.valid && b.spine) { const r = (a.spine - b.spine) / Math.max(b.spine, 1e-6) * 100; ds = `<div class="d dl ${r < -0.5 ? 'dn' : r > 0.5 ? 'up' : ''}" style="text-align:left">${r > 0 ? '+' : ''}${r.toFixed(1)} %</div>`; } T.push(['허리 압박력', sp.toFixed(0), 'N', ds]); }
       const mc = s.mech;
       if (mc && !mc.empty) {
-        for (const o of mc.objs) T.push([o.src.name || '물체', !o.live ? '대기' : o.held ? '쥠' : o.p[1] < o.bound + 0.03 ? '바닥' : '놓침', `버팀 ${o.carried} · 떨어뜨림 ${o.drops}`, `<div class="d dl ${o.carried && !o.drops ? 'dn' : o.drops ? 'up' : ''}" style="text-align:left">${(o.m * 1000).toFixed(0)} g</div>`]);
+        for (const o of mc.objs) { const fr = o.src.at === 'ground' || o.src.at === 'none', hgt = o.p[1] - (o.fy || 0) - o.bound; T.push([o.src.name || '물체', !o.live ? '대기' : o.held ? (fr ? '들림' : '쥠') : hgt < 0.03 ? (o.src.at === 'ground' ? '평지' : '바닥') : (fr ? '공중' : '놓침'), fr ? `높이 ${Math.max(0, Math.round(hgt * 1000))} mm` : `버팀 ${o.carried} · 떨어뜨림 ${o.drops}`, `<div class="d dl ${o.carried && !o.drops ? 'dn' : o.drops ? 'up' : ''}" style="text-align:left">${(o.m * 1000).toFixed(0)} g</div>`]); }
         const st = mc.elems.filter((e) => e.kind !== 'cable'); if (st.length) { let f = 0; for (const e of st) f += -e.Tavg; T.push(['지지대 미는 힘', f.toFixed(0), 'N · ' + st.length + '개', '']); }
       }
     } else for (const [k, v] of s.metrics()) T.push([k, v, '', '']);

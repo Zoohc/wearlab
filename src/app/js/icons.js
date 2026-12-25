@@ -1,5 +1,6 @@
 // icons.js — 선 아이콘(24×24). 글자 대신 그림으로 기능을 알린다.
 const I = {
+  plane: '<path d="M3 17l5-7h11l2 7z"/><path d="M12 10V4M9.5 6.5L12 4l2.5 2.5"/>', attach: '<circle cx="17" cy="5" r="2.2"/><path d="M17 8v6M13.5 10.5h7M17 14l-2.5 6M17 14l2.5 6"/><path d="M3 12h7M7 9l3 3-3 3"/>', toground: '<path d="M3 19l4-5h10l4 5z"/><path d="M12 3v8M9 8l3 3 3-3"/>',
   play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 5v14M16 5v14"/>', eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', wrench: '<path d="M14.5 5.5a4 4 0 0 0 4 5.5l-9 9-3-3 9-9a4 4 0 0 1-1-2.5z"/>', check: '<path d="M5 12l5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', chev: '<path d="M6 9l6 6 6-6"/>',

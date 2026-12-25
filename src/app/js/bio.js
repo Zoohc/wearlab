@@ -166,7 +166,7 @@ export class MskSubject {
     this.tauDevLast = new Float64Array(n); this.tauDevEst = new Float64Array(n);
     this.tauReq = new Float64Array(n); this.tauCmd = new Float64Array(n); this.demand = new Float64Array(n);
     this.armDev = new Float64Array(n); this.dampDev = new Float64Array(n);
-    this.armX = new Float64Array(n); this.mech = null; this.n0 = n;   // 사용자 기구(링크·이음)가 덧붙는 자유도
+    this.armX = new Float64Array(n); this.mech = null; this.n0 = n; this.gDof = -1; this.massCarried = 0; // 사용자 기구(링크·이음)가 덧붙는 자유도. gDof = 평지 고정점(없으면 −1)
     this.spineN = 0; this.spineAvg = 0; this.spineJ = 0;
     this.toeF = { r: 0, l: 0 };                                      // 엄지발가락으로 누르는 힘[N] (시나리오가 정한다)
     this.qT = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
@@ -221,7 +221,7 @@ export class MskSubject {
     this.mode.fill(0); this.loads.length = 0; this.grfMode = 'none'; this.voluntary = true;
     this.toeF.r = this.toeF.l = 0;
     sc.init(this);
-    for (let i = this.n0; i < this.n; i++) this.mode[i] = 2;          // 기구의 이음은 언제나 자유(힘에 따라 움직인다)
+    for (let i = this.n0; i < this.n; i++) this.mode[i] = i === this.gDof ? 0 : 2; // 기구의 이음은 언제나 자유(힘에 따라 움직인다). 평지 고정점만 0 에 묶어 둔다
     for (let i = 0; i < this.n; i++) { mb.setFree(i, this.mode[i] !== 0); if (this.mode[i] === 0) mb.qd[i] = 0; }
     this._refreshMass();
     this._evalTargets();
@@ -237,6 +237,8 @@ export class MskSubject {
     if (this.mech) for (const f of this.mech.fixed) push(f.body, { m: f.m, p: f.p, I: f.I });   // 고정 링크는 붙은 몸체의 질량이 된다
     for (let i = 0; i < mb.n; i++) mb.setAttached(i, per.get(i) || []);
     for (let i = 0; i < mb.n; i++) this.scratch.setAttached(i, per.get(i) || []);
+    // 몸이 실제로 지고 있는 질량: 평지(조립대)에 세워 둔 기구와 거기 단 부품은 뺀다
+    let m = 0; for (let i = 0; i < mb.n; i++) { let r = i; while (mb.parent[r] >= 0) r = mb.parent[r]; if (r !== this.gDof) m += mb.mass[i]; } this.massCarried = m;
   }
   /** 몸에 부착된 장치 질량 목록을 갱신한다. list: [{site, mass}] */
   setMounted(list) { this.mounted = list; this._refreshMass(); }
@@ -249,10 +251,11 @@ export class MskSubject {
   }
 
   _evalTarget(t, out) {
-    if (this.fall) return this._fallTarget(t, out);
+    if (this.fall) { this._fallTarget(t, out); if (this.gDof >= 0) out[this.gDof] = 0; return; }
     if (this.aborted) { out.set(this.basePose); } else this.scenario.target(this, t, out);
     const s = smooth((t - this.tSwitch) / this.blendT);
     if (s < 1) { const sp = this.startPose; for (let i = 0; i < this.n; i++) out[i] = sp[i] + (out[i] - sp[i]) * s; }
+    if (this.gDof >= 0) out[this.gDof] = 0;
   }
   _evalTargets() {
     const h = 0.002, t = this.t, [a, b, c] = this.qT;
@@ -375,7 +378,7 @@ export class MskSubject {
       else { this._fallPose(ts[k - 1], tmp, k - 2); const sc = this.scratch; sc.q.set(tmp); sc.fk(); sc.toWorld(a.b, a.p, w); }
       f.segs.push({ a, ax: w[0], az: w[2] });
     }
-    this.mode.fill(0); for (let i = this.n0; i < n; i++) this.mode[i] = 2; for (let i = 0; i < n; i++) mb.setFree(i, this.mode[i] !== 0);
+    this.mode.fill(0); for (let i = this.n0; i < n; i++) this.mode[i] = i === this.gDof ? 0 : 2; for (let i = 0; i < n; i++) mb.setFree(i, this.mode[i] !== 0);
     this.grfMode = 'none'; this.voluntary = false; this.unbalT = 0; this.grf.length = 0;
     return true;
   }

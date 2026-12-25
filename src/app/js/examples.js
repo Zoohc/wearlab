@@ -273,7 +273,7 @@ const W = (list) => list.map(([a, b]) => ({ a, b }));
 // 기구 견본. 좌표는 붙인 자리 기준(옆, 길이 방향, 바깥) [m], 각도는 도
 export const MECHS = {
   // 여섯 번째 손가락: 손날에 받침을 붙이고 경첩 두 마디를 잇는다(Third Thumb 방식의 2자유도). 시험 물체는 테니스공 크기.
-  finger: { label: '여섯 번째 손가락', icon: 'finger', subject: 'human', mech: {
+  finger: { label: '여섯 번째 손가락', icon: 'finger', subject: 'human', flat: true, mech: { // flat: 한 자리에 붙는 기구라 평지(조립대)에 세워 둘 수 있다
     links: [
       { id: 'base', name: '받침', parent: 'body:R_ulnar', joint: 'fixed', dir: '+z', rot: [0, -90, 0], shape: 'bar', dims: [0.026, 0.012, 0.02], mat: 'pla', pos: [0, 0, -0.002] },
       { id: 'f1', name: '첫마디', parent: 'link:base', joint: 'hinge', axis: 'x', dir: '+y', shape: 'bar', dims: [0.02, 0.06, 0.012], mat: 'tpu', lim: [0, 130], q0: 5 },

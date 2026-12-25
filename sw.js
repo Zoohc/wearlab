@@ -1,6 +1,6 @@
 // 서비스 워커: 한 번 받은 파일을 기기에 보관해 다음부터는 네트워크 없이도 열린다. 새 버전이 올라오면 보관함을 갈아 끼운다.
-const CACHE = 'wearlab-edf02c5357';
-self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'app.css?v=edf02c5357', 'app.js?v=edf02c5357', 'assets/human.bin?v=edf02c5357']).catch(() => {}))); });
+const CACHE = 'wearlab-38e7de3096';
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'app.css?v=38e7de3096', 'app.js?v=38e7de3096', 'assets/human.bin?v=38e7de3096']).catch(() => {}))); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);

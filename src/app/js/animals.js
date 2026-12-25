@@ -92,6 +92,7 @@ export function buildDog(opt = {}) {
   const foot = (name, body, tip) => ({ name, body: bi[body], heel: L([tip[0], tip[1] - 0.015, tip[2] - 0.03]), toe: L([tip[0], tip[1] - 0.015, tip[2] + 0.04]), center: L([tip[0], tip[1] - 0.015, tip[2]]) });
   const feet = [foot('rh', 'rh_hock', HL.pes), foot('lh', 'lh_hock', HL.pes), foot('rf', 'rf_carpus', FL.manus), foot('lf', 'lf_carpus', FL.manus)];
   const spec = { id: 'dog', label: '개', bodies: B, dofs, muscles, sites, elec, mass: M, basal: 1.6, hrRest: 85, feet, root: { rotBody: bi.root_ry }, basePose: { root_ty: 0.54 * s / D2R, root_tz: -0.3 * s / D2R, neck_flex: -12, rf_carpus: -10, lf_carpus: -10 }, geom: { s, M }, scenarios: dogScenarios(), vis: dogVis(s) };
+  spec.ground = { pos: [-0.8, 0, 0], half: 0.26 };       // 평지(조립대): 개의 오른쪽 바닥
   const d = new MskSubject(spec);
   d.mus.fatigueRate = 0;
   return d;
@@ -119,7 +120,7 @@ function dogScenarios() {
         out[h.bi.root_ty] = yh + 0.003; out[h.bi.root_rx] = Math.atan2(yh - yf, span) * 0.9;
       },
       grf(h, t) {
-        const ph = this.phase(h, t), mb = h.mb, BW = mb.totalMass() * mb.g, out = [];
+        const ph = this.phase(h, t), mb = h.mb, BW = (h.massCarried || mb.totalMass()) * mb.g, out = [];
         LEGS.forEach(([sd, off, k], i) => {
           let p = ph + off; p -= Math.floor(p); if (p >= 0.62) return; const u = p / 0.62, f = h.spec.feet[[0, 2, 1, 3][i]];
           const c = mb.toWorld(f.body, f.center, [0, 0, 0]);
@@ -201,6 +202,7 @@ export function buildFrog() {
       mus: [['GAS', ['thigh', [0, -0.003, 0.043]], ['ankle', [0, 0.004, -0.006]], 0.0075, { belly: [0.04, 0.68] }], ['TA', ['knee', [0, -0.004, 0.004]], ['ankle', [0, -0.005, 0.01]], 0.0035, { belly: [0.05, 0.6] }]],
     },
   };
+  spec.ground = { pos: [-0.15, 0.9, 0.16], half: 0.08 }; spec.floorY = 0.9; // 평지(조립대): 받침대 위 빈 자리. 물체가 얹히는 바닥도 받침대 윗면
   const f = new MskSubject(spec);
   f.mus.tAct = 0.02; f.mus.tDeact = 0.07; f.grfMode = 'none';
   return f;

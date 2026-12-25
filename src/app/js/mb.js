@@ -380,9 +380,10 @@ export class Multibody {
   }
   totalMass() { let m = 0; for (let i = 0; i < this.n; i++) m += this.mass[i]; return m; }
   /** 전체 질량중심 (fk 이후) */
-  centerOfMass(out) {
+  /** 질량중심. skipRoot: 이 뿌리 몸체에 딸린 가지는 뺀다(몸과 따로 서 있는 조립대 위의 기구) */
+  centerOfMass(out, skipRoot = -1) {
     let m = 0, x = 0, y = 0, z = 0;
-    for (let i = 0; i < this.n; i++) { const mi = this.mass[i]; m += mi; x += mi * this.pc[3 * i]; y += mi * this.pc[3 * i + 1]; z += mi * this.pc[3 * i + 2]; }
+    for (let i = 0; i < this.n; i++) { if (skipRoot >= 0) { let r = i; while (this.parent[r] >= 0) r = this.parent[r]; if (r === skipRoot) continue; } const mi = this.mass[i]; m += mi; x += mi * this.pc[3 * i]; y += mi * this.pc[3 * i + 1]; z += mi * this.pc[3 * i + 2]; }
     out[0] = x / m; out[1] = y / m; out[2] = z / m; return out;
   }
   /** 운동에너지 + 위치에너지 (검증용, fk 이후) */

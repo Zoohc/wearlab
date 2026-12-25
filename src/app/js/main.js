@@ -43,11 +43,12 @@ function start() {
       for (const [id, s] of world.subjects) world.loadBuild(id, { scenario: s.scenarios[0].id, devices: [], wires: [] }, false);
       world.setActive('human'); world.subjects.get('human').setScenario('curl', { load: 6, tempo: 3 });
       try { localStorage.removeItem(KEY); } catch (_) { /* 없음 */ }
-      ui.stopTutorial(); ui._subjBtn(); ui.board.reset(); ui.codePane.sync(); ui.measure.reset(); document.getElementById('modal').classList.remove('open'); ui.setTab('exp');
+      ui.stopTutorial(); ui._subjBtn(); ui.board.reset(); ui.codePane.sync(); ui.measure.reset(); ui.model.reset(); document.getElementById('modal').classList.remove('open'); ui.setTab('exp');
     },
   };
   let ui = null;
   ui = new UI(world, gfx, app);
+  ui.model.reset();   // 저장된 기구가 평지(조립대)에만 있으면 모델 탭도 평지에서 시작한다
   if (pref.tab && pref.tab !== 'exp') ui.setTab(pref.tab);
   ui.board.reset();
   addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });

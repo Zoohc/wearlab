@@ -50,10 +50,10 @@ export class UI {
     this._subjBtn();
   }
   _subjBtn() { const s = this.w.subj; $('#subj-ic').innerHTML = ic(s.id); $('#subj-nm').textContent = s.label; }
-  setSubject(id) { if (id === this.w.active) return; this.endPlacing(true); this.partSel = null; this.model.reset(); this.w.setActive(id); this._subjBtn(); this.board.reset(); this.measure.reset(); this.render(); }
+  setSubject(id) { if (id === this.w.active) return; this.endPlacing(true); this.partSel = null; this.model.endPick(); this.w.setActive(id); this.model.reset(); this._subjBtn(); this.board.reset(); this.measure.reset(); this.render(); }
   _sites() {
     const all = ['muscle', 'joint', 'mount', 'sole', 'pulse', 'tissue', 'soil', 'light', 'wind', 'stem', 'link', 'strut'];
-    if (this.model && this.model.pickFor) this.g.showSites(this.model.pickFor === 'at' ? ['mount'] : ['mount', 'muscle', 'link'], this.model.pickSel());
+    if (this.model && this.model.pickFor) { const pf = this.model.pickFor; this.g.showSites(pf === 'at' ? ['mount'] : pf === 'attach' ? ['mount', 'muscle'] : this.model.space === 'ground' ? ['link'] : ['mount', 'muscle', 'link'], this.model.pickSel()); } // 평지에서는 링크와 조립대만, 몸에 붙일 때는 몸의 자리만 고른다
     else if (this.placing) { const d = this.w.device(this.placing), nd = this._need(); this.g.showSites(d ? CAT[d.type].mounts : all, nd && nd.dev === this.placing ? nd.mount : d && d.mount); }
     else this.g.showSites(this.showSites ? all : null);
   }
@@ -67,7 +67,7 @@ export class UI {
     if (this.tab === 'wire' && id !== 'wire') this.board.close();
     this.tab = id; for (const [t] of TABS) $('#tab-' + t).classList.toggle('on', t === id);
     if (id !== 'parts') this.endPlacing(true);
-    if (id !== 'model') this.model.endPick(); this.g.mech.setSel(id === 'model' ? this.model.sel : null);
+    if (id !== 'model') this.model.endPick(); this.g.mech.setSel(id === 'model' ? this.model.sel : null); this.model._plate();
     this.render();
   }
   setState(s) { this.state = s; this.layout(); }
@@ -131,7 +131,7 @@ export class UI {
     out.push(h('div', { class: 'row wrap' }, h('button', { class: 'btn ghost', html: ic('trash') + '<span>빌드 비우기</span>', onclick: () => { w.loadBuild(w.active, { scenario: s.scenario.id, P: s.P, devices: [], wires: [] }, false); this.board.reset(); this.codePane.sync(); this.model.reset(); this.render(); } })));
     return out;
   }
-  loadExample(id) { const e = EXAMPLES.find((x) => x.id === id); if (!e) return; this.setSubject(e.subject); this.model.reset(); this.w.loadBuild(e.subject, JSON.parse(JSON.stringify(e.build))); this.board.reset(); this.codePane.sync(); this.measure.reset(); this.render(); this.app.changed(); }
+  loadExample(id) { const e = EXAMPLES.find((x) => x.id === id); if (!e) return; this.setSubject(e.subject); this.w.loadBuild(e.subject, JSON.parse(JSON.stringify(e.build))); this.model.reset(); this.board.reset(); this.codePane.sync(); this.measure.reset(); this.render(); this.app.changed(); }
 
   // ------------------------------------------------------------ 부품 탭
   // 맨 위 줄: [＋ 추가] 와 달린 부품 칩. 칩을 고르면 그 부품의 설정 카드, [＋] 를 고르면 카탈로그가 나온다.
@@ -178,6 +178,7 @@ export class UI {
   _tap3d(x, y) {
     const hit = this.g.pick(x, y); if (!hit) return;
     if (hit.site && this.model.pickFor) this.model.picked(hit.site);
+    else if (hit.plate && this.model.pickFor) this.model.pickedRef('body:ground');
     else if (hit.site && this.placing) { this.w.setMount(this.placing, hit.site); this._sites(); }
     else if (hit.dev) this.selectPart(hit.dev);
     else if (hit.mech) this.model.select(hit.mech);
@@ -220,7 +221,7 @@ export class UI {
           h('div', { class: 'kv' }, h('span', {}, '화면 ', h('b', {}, `${Math.round(g.fps)} fps`)), h('span', {}, '해상도 배율 ', h('b', {}, g.renderer.getPixelRatio().toFixed(2))), h('span', {}, '물리 ', h('b', {}, '1000 Hz')), h('span', {}, '연결 ', h('b', {}, conn)), h('span', {}, '모델 자료 ', h('b', {}, `${((g.assetBytes || 0) / 1e6).toFixed(1)} MB`)))),
         h('div', { class: 'row wrap' },
           h('button', { class: 'btn ghost', html: ic('copy') + '<span>빌드 복사</span>', onclick: (e) => { const t = JSON.stringify(this.w.serialize()), lab = e.currentTarget.lastChild; ta.value = t; const okFn = () => { lab.textContent = '복사됨'; }; if (navigator.clipboard) navigator.clipboard.writeText(t).then(okFn).catch(() => { ta.select(); }); else ta.select(); } }),
-          h('button', { class: 'btn ghost', html: ic('upload') + '<span>붙여넣은 빌드 열기</span>', onclick: () => { try { const d = JSON.parse(ta.value); if (!d || !d.subjects) throw 0; this.endPlacing(true); this.partSel = null; this.model.reset(); this.w.load(d); this.board.reset(); this.codePane.sync(); this.measure.reset(); this._subjBtn(); this.render(); m.classList.remove('open'); } catch (_) { ta.value = ''; ta.focus(); } } }),
+          h('button', { class: 'btn ghost', html: ic('upload') + '<span>붙여넣은 빌드 열기</span>', onclick: () => { try { const d = JSON.parse(ta.value); if (!d || !d.subjects) throw 0; this.endPlacing(true); this.partSel = null; this.w.load(d); this.model.reset(); this.board.reset(); this.codePane.sync(); this.measure.reset(); this._subjBtn(); this.render(); m.classList.remove('open'); } catch (_) { ta.value = ''; ta.focus(); } } }),
           app.downloads ? h('button', { class: 'btn ghost', html: ic('download') + '<span>파일로 저장</span>', onclick: () => app.downloads.save({ filename: 'wearlab-build.json', data: JSON.stringify(this.w.serialize(), null, 1) }).catch(() => {}) }) : null),
         ta,
         h('div', { class: 'row wrap' }, h('a', { class: 'btn ghost', href: $('#docs').href, target: '_blank', rel: 'noopener', html: ic('doc') + '<span>설명서</span>' }), h('span', { class: 'grow' }),

@@ -64,7 +64,7 @@ a.ib{color:inherit;text-decoration:none}
 .chip{height:32px;padding:0 12px;border-radius:99px;background:var(--card);font-weight:500;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid transparent}
 .chip.on{background:var(--accent);color:var(--on-accent)} .chip.bad{box-shadow:0 0 0 2px var(--crit)} .chip svg.i{width:17px;height:17px} .chip:disabled{opacity:.4}
 .btn{height:40px;padding:0 16px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
-.btn.ghost{background:var(--card);color:var(--ink)} a.btn{text-decoration:none} .btn.crit{background:var(--crit)} .btn:active,.chip:active,.sc:active,.cat:active{transform:scale(.97)} .btn svg.i{width:19px;height:19px}
+.btn.ghost{background:var(--card);color:var(--ink)} .btn.on{box-shadow:0 0 0 2px var(--ink) inset} a.btn{text-decoration:none} .btn.crit{background:var(--crit)} .btn:active,.chip:active,.sc:active,.cat:active{transform:scale(.97)} .btn svg.i{width:19px;height:19px}
 .sl{display:grid;grid-template-columns:84px 1fr minmax(74px,auto);align-items:center;gap:10px;font-size:12.5px}
 .sl output{text-align:right;white-space:nowrap;font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:none;margin:0}
