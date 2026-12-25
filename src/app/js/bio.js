@@ -464,7 +464,7 @@ export class MskSubject {
     }
     this.heatSite.clear();
     for (let i = 0; i < this.n; i++) {
-      if (this.tScale[i] > 0 && !this.spec.isPrep && (this.mb.q[i] > this.hi[i] + this.romSlack[i] || this.mb.q[i] < this.lo[i] - this.romSlack[i])) this.flag('rom:' + i, `${this.dofLabel(i)} 가동범위 초과 — 인대 손상 위험`, 2);
+      if (this.tScale[i] > 0 && !this.spec.isPrep && !this.fall && (this.mb.q[i] > this.hi[i] + this.romSlack[i] || this.mb.q[i] < this.lo[i] - this.romSlack[i])) this.flag('rom:' + i, `${this.dofLabel(i)} 가동범위 초과 — 인대 손상 위험`, 2);
     }
     for (const [k, v] of this.warn) if (this.t - v.t > 1.5) this.warn.delete(k);
   }

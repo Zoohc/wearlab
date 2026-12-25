@@ -229,8 +229,8 @@ export function buildHuman(opt = {}) {
       { dt: 0.32, e: 0.1, q: { root_rx: 88, ankle: -40, knee: 10, hip_flex: 3, lum_flex: -3, neck_flex: -20, neck_rot: 55, sh_flex: 150, sh_abd: 30, elbow: 108, wrist_flex: -10 } },
       { dt: 1.2, e: 0.04, q: {} },
       { dt: 0.9, e: 0.3, q: { root_rx: 84, hip_flex: 86, knee: 96, ankle: -28, lum_flex: 0, neck_flex: -22, neck_rot: 0, sh_flex: 88, sh_abd: 8, elbow: 6, wrist_flex: -70 } },
-      { dt: 0.8, e: 0.28, q: { root_rx: 46, hip_flex: 126, knee: 140, ankle: 26, sh_flex: 96, elbow: 14, wrist_flex: -55, neck_flex: -15 } },
-      { dt: 0.7, e: 0.32, q: { root_rx: 28, hip_flex: 116, knee: 126, ankle: 32, sh_flex: 50, elbow: 30, wrist_flex: 0, neck_flex: -5 } },
+      { dt: 0.8, e: 0.28, q: { root_rx: 46, hip_flex: 118, knee: 136, ankle: 24, sh_flex: 96, elbow: 14, wrist_flex: -55, neck_flex: -15 } },
+      { dt: 0.7, e: 0.32, q: { root_rx: 28, hip_flex: 114, knee: 122, ankle: 25, sh_flex: 50, elbow: 30, wrist_flex: 0, neck_flex: -5 } },
       { dt: 1.1, e: 0.2, q: 'base' }] },
     back: { anchor: 'heel', down: 4, rise: 5, keys: [
       { dt: 0.45, e: 0.22, q: { root_rx: -12, ankle: 4, knee: 30, hip_flex: 28, lum_flex: 10, neck_flex: 15, sh_flex: -15, sh_abd: 25, elbow: 35 } },
@@ -239,7 +239,7 @@ export function buildHuman(opt = {}) {
       { dt: 0.5, e: 0.08, anchor: 'seat', q: { root_rx: -88, knee: 95, hip_flex: 45, ankle: -20, lum_flex: 0, neck_flex: 8, sh_flex: 0, sh_abd: 55, elbow: 20 } },
       { dt: 1.1, e: 0.04, anchor: 'seat', q: {} },
       { dt: 0.9, e: 0.3, anchor: 'seat', q: { root_rx: -22, knee: 105, hip_flex: 100, ankle: -12, lum_flex: 25, neck_flex: 20, sh_flex: -30, sh_abd: 18, elbow: 20, wrist_flex: -60 } },
-      { dt: 0.8, e: 0.32, anchor: 'heel', q: { root_rx: 30, knee: 132, hip_flex: 124, ankle: 30, lum_flex: 15, neck_flex: -10, sh_flex: 60, sh_abd: 10, elbow: 25, wrist_flex: 0 } },
+      { dt: 0.8, e: 0.32, anchor: 'heel', q: { root_rx: 30, knee: 128, hip_flex: 118, ankle: 25, lum_flex: 15, neck_flex: -10, sh_flex: 60, sh_abd: 10, elbow: 25, wrist_flex: 0 } },
       { dt: 1.1, e: 0.2, anchor: 'heel', q: 'base' }] },
   };
   spec.vis = humanVis(s);

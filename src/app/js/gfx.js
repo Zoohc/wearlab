@@ -91,7 +91,8 @@ export class Gfx {
     const slow = net.save || /2g|3g/.test(net.type) || (net.mbps > 0 && net.mbps < 1.5);
     const cores = navigator.hardwareConcurrency || 4, mobile = /iPhone|iPad|Android/i.test(navigator.userAgent), mem = navigator.deviceMemory || 4;
     this.netSlow = !!slow;
-    return slow ? 1 : (cores >= 6 && mem >= 4) ? 2 : mobile ? 1 : 2;
+    const sharp = Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1) >= 1100;   // 고해상도 화면을 단 최근 기기
+    return slow ? 1 : (cores >= 6 && mem >= 4) || !mobile || sharp ? 2 : 1;
   }
   _materials() {
     const M = (o) => new THREE.MeshStandardMaterial(o), PH = (o) => new THREE.MeshPhysicalMaterial(o), mats = (this.mats = {});
@@ -211,12 +212,20 @@ float wlLine(vec2 p, float w){ vec2 g = abs(fract(p - 0.5) - 0.5) / fwidth(p); r
     if (ch && !this.userMoved && this.focused) this.focus(this.focused, !this.started);
   }
   _view() { const [w, h] = this.size, [b, rt, tp = 0] = this.inset; if (b || rt || tp) this.camera.setViewOffset(w, h, rt / 2, (b - tp) / 2, w, h); else this.camera.clearViewOffset(); this.camera.updateProjectionMatrix(); }
+  /** 자동 화질: 프레임이 밀리면 해상도 → 단계 순으로 내리고, 화면 주사율을 여유 있게 채우면 한 칸씩 올려 본다(올렸다가 밀리면 한동안 다시 시도하지 않는다) */
   _adapt(dtMs) {
     this.ft += (dtMs - this.ft) * 0.08; this.fps = 1000 / this.ft;
     if (!this.auto) return;
-    if (this.ft > 24) { this.slowT += dtMs; this.fastT = 0; } else if (this.ft < 14) { this.fastT += dtMs; this.slowT = 0; } else { this.slowT = Math.max(0, this.slowT - dtMs); this.fastT = 0; }
-    if (this.slowT > 1500) { this.slowT = 0; if (this.scale > 0.72) { this.scale *= 0.86; this._applyPR(); } else if (this.tier > 0) this.setTier(this.tier - 1); }
-    if (this.fastT > 6000) { this.fastT = 0; if (this.scale < 0.99) { this.scale = Math.min(1, this.scale / 0.86); this._applyPR(); } else if (this.tier < 2) this.setTier(this.tier + 1); }
+    const now = performance.now();
+    if (this.ft > 24) { this.slowT += dtMs; this.fastT = 0; } else if (this.ft < 17.8) { this.fastT += dtMs; this.slowT = 0; } else { this.slowT = Math.max(0, this.slowT - dtMs); this.fastT = 0; }
+    if (this.slowT > 1500) {
+      this.slowT = 0; if (this.upAt && now - this.upAt < 6000) this.noUpUntil = now + 90000;   // 방금 올린 탓이면 천장으로 기억
+      if (this.scale > 0.72) { this.scale *= 0.86; this._applyPR(); } else if (this.tier > 0) this.setTier(this.tier - 1);
+    }
+    if (this.fastT > 3500 && now > (this.noUpUntil || 0)) {
+      this.fastT = 0;
+      if (this.scale < 0.99) { this.scale = Math.min(1, this.scale / 0.86); this._applyPR(); this.upAt = now; } else if (this.tier < 2) { this.setTier(this.tier + 1); this.upAt = now; }
+    }
   }
   // ------------------------------------------------------------ 카메라
   /** 피험체와 부착 부위를 모두 감싸는 상자 (월드 좌표) → {c, h} */
